@@ -94,7 +94,7 @@ mod tests {
 
     use crate::models::hubbard_cluster;
     use crate::symmetry::build_blocks;
-    use crate::testing::{hubbard_ring, spectrum, symmetries_of};
+    use crate::testing::{hubbard_ring, ring_symmetries, spectrum};
 
     /// `build_blocks` refuses a combination that is not in the table,
     /// and the invariance check tells a Hamiltonian without the symmetry
@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn the_executor_and_the_invariance_check() {
         let model = hubbard_ring(4, 1.0, 4.0, 2.0);
-        let symmetries = symmetries_of(&model);
+        let symmetries = ring_symmetries(&model, 4);
         let err = build_blocks(
             &model.space,
             &model.hamiltonian,

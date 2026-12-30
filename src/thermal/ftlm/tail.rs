@@ -393,7 +393,7 @@ mod tests {
         ));
         let action = hermitian_action(&space, &h, blocks[0].sector()).expect("action");
         let peak = sample_peak(&action, 20, BasisStorage::Basis, 1, 0).expect("peak");
-        let resident = table_bytes(&space, &h, blocks[0].sector());
+        let resident = table_bytes(&h, &space, blocks[0].sector());
         let limits = MemoryLimits {
             total: resident + 2 * 2 * 8 + peak,
             resident: DENSE_BUDGET,

@@ -889,8 +889,8 @@ mod tests {
             rows_bytes(&space, &op, sector),
         );
         // the sparse matrices are the larger representations here
-        assert!(table_bytes(&space, &h, sector) > h_rows + op_rows - 1);
-        assert!(table_bytes(&space, &op, sector) > op_rows - 1);
+        assert!(table_bytes(&h, &space, sector) > h_rows + op_rows - 1);
+        assert!(table_bytes(&op, &space, sector) > op_rows - 1);
         let limits = MemoryLimits {
             total: DENSE_BUDGET,
             resident: h_rows + op_rows - 1,
@@ -1034,7 +1034,7 @@ mod tests {
         // the total limit admits the Hamiltonian through its counted
         // bounds, and leaves less than the observable needs
         let kept = kept_bytes(blocks.len(), 0, 1, 0) + size_of::<Action>();
-        let limit = 60_000 - table_bytes(&space, &h, blocks[0].sector()) - kept;
+        let limit = 60_000 - table_bytes(&h, &space, blocks[0].sector()) - kept;
         forget();
         let err = ftlm_within(
             &h,
@@ -1078,7 +1078,7 @@ mod tests {
         let betas: Vec<f64> = (0..54).map(|k| k as f64 / 10.0).collect();
         let peak = sample_peak(&action, 20, BasisStorage::Basis, 54, 0).expect("peak");
         let kept = kept_bytes(blocks.len(), opts.samples, betas.len(), 0);
-        let needed = table_bytes(&space, &h, blocks[0].sector()) + 2 * kept + peak;
+        let needed = table_bytes(&h, &space, blocks[0].sector()) + 2 * kept + peak;
         forget();
         let err = ftlm_within(
             &h,
@@ -1142,7 +1142,7 @@ mod tests {
         let betas: Vec<f64> = (0..1000).map(|k| k as f64).collect();
         let peak = sample_peak(&action, 1, BasisStorage::Basis, 1000, 0).expect("peak");
         let kept = kept_bytes(blocks.len(), opts.samples, betas.len(), 0);
-        let resident = table_bytes(&space, &h, blocks[0].sector());
+        let resident = table_bytes(&h, &space, blocks[0].sector());
         let samples = resident + 2 * kept + peak;
         let width = 3;
         let rows = opts.samples * (size_of::<Vec<f64>>() + 8 * width);

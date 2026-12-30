@@ -317,15 +317,15 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::models::hubbard_cluster;
-    use crate::testing::{agree, spectrum, spin_up_fermions};
+    use crate::testing::{agree, modes, spectrum};
 
     /// Even a closed identity map cannot change the meaning of a state.
     #[test]
     fn translation_rejects_a_sector_of_another_space() {
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("spin");
-        let space = spin_up_fermions(1);
+        let space = modes(1).0;
         // Dropping the second mode would send 2 to 0 without a return path.
-        for other in [spin, spin_up_fermions(2)] {
+        for other in [spin, modes(2).0] {
             let sector = Sector::new(&other, &[]).expect("sector");
             assert!(matches!(
                 Translation::new(&space, &sector, &[FactorId::new(0)]),

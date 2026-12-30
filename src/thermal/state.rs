@@ -348,12 +348,7 @@ mod tests {
     use crate::diagonalization::{diagonalize, diagonalize_lowest, diagonalize_thermal};
     use crate::entanglement::reduced_thermal;
     use crate::symmetry::build_blocks;
-    use crate::testing::{
-        against_replay, agree_lowest, agree_within, atom, dense_spectrum, distinct, fock_blocks,
-        hermitian, hubbard, hubbard_ring, kept, mixed_blocks, multiplets_of, quarter_level, replay,
-        ring_particle_hole, ring_symmetries, ring_translation, spectra, spin_up_fermions,
-        structured, thermal, total_number,
-    };
+    use crate::testing::{against_replay, agree_lowest, agree_within, atom, dense_spectrum, distinct, fock_blocks, hermitian, hubbard, hubbard_ring, kept, mixed_blocks, modes, multiplets_of, quarter_level, replay, ring_particle_hole, ring_symmetries, ring_translation, spectra, structured, thermal, total_number};
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the
     /// closed forms.
@@ -449,13 +444,13 @@ mod tests {
     /// projection, but the number operator still acts as the identity.
     #[test]
     fn occupation_does_not_require_the_projected_vacuum() {
-        let space = spin_up_fermions(1);
+        let space = modes(1).0;
         let mode = FactorId::new(0);
         let h = Expr::new(Complex::ONE, vec![Elem::Number(mode)]);
         let sector = Sector::new(&space, &[]).expect("sector");
         let occupied =
             Projection::new(sector, DenseMat::from_real(2, 1, &[0.0, 1.0])).expect("projection");
-        let diag = dense_spectrum(&space, &h, &BlockBasis::Projected(occupied));
+        let diag = dense_spectrum(&h, &space, &BlockBasis::Projected(occupied));
         let state = ThermalState::new(diag, 1.0).expect("thermal");
         let expected = state.expectation(&h).expect("number");
         assert_eq!(expected, Complex::ONE);
@@ -467,7 +462,7 @@ mod tests {
     /// of the off-diagonal entries even without a vacuum block.
     #[test]
     fn projected_density_keeps_the_complex_coherence() {
-        let space = spin_up_fermions(2);
+        let space = modes(2).0;
         let modes = [FactorId::new(0), FactorId::new(1)];
         let sector = Sector::new(&space, &[]).expect("sector");
         let mut column = DenseMat::zeros_shape(4, 1);
@@ -476,7 +471,7 @@ mod tests {
         column.set(2, 0, Complex::I.scale(scale));
         let basis = BlockBasis::Projected(Projection::new(sector, column).expect("projection"));
         let h = total_number(&space);
-        let state = ThermalState::new(dense_spectrum(&space, &h, &basis), 1.0).expect("thermal");
+        let state = ThermalState::new(dense_spectrum(&h, &space, &basis), 1.0).expect("thermal");
         let rho = state.density_matrix(&modes).expect("rho");
         assert!((rho[1] + Complex::I.scale(0.5)).abs() < 1e-14, "{rho:?}");
         assert_eq!(rho[2], rho[1].conj());
@@ -490,11 +485,11 @@ mod tests {
     /// different charges of the final states give zero coherence.
     #[test]
     fn density_preserves_fock_sector_checks() {
-        let space = spin_up_fermions(2);
+        let space = modes(2).0;
         let modes = [FactorId::new(0), FactorId::new(1)];
         let h = total_number(&space);
         let occupied = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(1)]).expect("one"));
-        let state = ThermalState::new(dense_spectrum(&space, &h, &occupied), 1.0).expect("thermal");
+        let state = ThermalState::new(dense_spectrum(&h, &space, &occupied), 1.0).expect("thermal");
         assert!(matches!(state.n(modes[0]), Err(Error::InvalidInput(_))));
 
         let blocks = [0, 1, 2].map(|s| BlockBasis::Fock(Sector::from_sorted(&space, vec![s])));
@@ -625,7 +620,7 @@ mod tests {
     /// or erase its contribution to the cumulative bound.
     #[test]
     fn repeated_truncation_reports_the_original_missing_weight() {
-        let space = spin_up_fermions(1);
+        let space = modes(1).0;
         let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let state = thermal(&h, &space, 1.0);
         let z = state.shifted_partition_function();
@@ -785,7 +780,7 @@ mod tests {
     /// `1e-10`, and the dense form of the block was never generated.
     fn check_entries(space: &Space, h: &Expr, block: &BlockBasis, op: &Expr) {
         let dim = block.len();
-        let dense = dense_spectrum(space, h, block);
+        let dense = dense_spectrum(h, space, block);
         let expected = &dense.blocks()[0].evals;
         assert_eq!(dense.blocks()[0].evecs.nrows(), dim);
         let opts = EigensolverOpts {
@@ -873,7 +868,7 @@ mod tests {
         )
         .expect("thermal");
         assert_eq!(full.blocks[0].evals.len(), dim);
-        let state = ThermalState::new(dense_spectrum(space, h, block), 5.0).expect("state");
+        let state = ThermalState::new(dense_spectrum(h, space, block), 5.0).expect("state");
         for expr in [h, op] {
             let a = full.expectation(expr).expect("expectation");
             let b = state.expectation(expr).expect("expectation");
@@ -1095,7 +1090,7 @@ mod tests {
                 .expect("thermal");
                 let mut found = full.blocks[0].evals.clone();
                 found.sort_by(f64::total_cmp);
-                let dense = dense_spectrum(space, h, &block);
+                let dense = dense_spectrum(h, space, &block);
                 agree_within("every eigenvalue", &found, &dense.blocks()[0].evals, 1e-10);
                 let state = ThermalState::new(dense, 5.0).expect("state");
                 for expr in [h, &n0] {

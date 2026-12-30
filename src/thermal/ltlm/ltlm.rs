@@ -208,9 +208,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::sampling::gaussian_start;
-    use crate::testing::{
-        applied, atom, chain, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
-    };
+    use crate::testing::{applied, atom, chain, close, fock_blocks, hopping, hubbard, overlap, thermal, thermodynamics};
     use crate::thermal::ftlm;
 
     /// `S^z_0 S^z_1` between the first two sites of a chain of spins.
@@ -303,7 +301,7 @@ mod tests {
                 ..LtlmOpts::default()
             };
             let found = ltlm(&h, &space, &blocks, &[beta], &observables, &opts).expect("ltlm");
-            let (_, _, _, values) = dense(&h, &observables, &space, &whole, beta);
+            let (_, _, _, values) = thermodynamics(&h, &observables, &space, &whole, beta);
             for (o, &value) in values.iter().enumerate() {
                 close(
                     found.results[0].observables[o].mean,
@@ -548,7 +546,7 @@ mod tests {
         .expect("ftlm")[0]
             .clone();
         let row = &corrected.results[0];
-        let (energy, entropy, heat, values) = dense(h, &observables, space, &sector, beta);
+        let (energy, entropy, heat, values) = thermodynamics(h, &observables, space, &sector, beta);
         for (a, b, exact, what) in [
             (
                 row.energy.clone(),

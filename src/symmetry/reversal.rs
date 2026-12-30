@@ -305,10 +305,38 @@ mod tests {
     use fir::rng::{Rng, Xorshift64};
 
     use crate::hilbert::{Charge, Spin};
-    use crate::models::{Lattice, ShellExchange};
+        use crate::models::{Hopping, Lattice, Model, ShellExchange};
+        use crate::symmetry::TimeReversal;
 
-    use crate::models::heisenberg_lattice;
-    use crate::testing::{flux_ring, pairs, reversal, sector};
+        use crate::models::{heisenberg_lattice, hubbard_lattice};
+
+    /// The sector of the `charges` of the space of the `model`.
+    pub(crate) fn sector(model: &Model, charges: &[Charge]) -> Sector {
+        Sector::new(&model.space, charges).expect("sector")
+    }
+
+    /// The Hubbard ring of `sites` sites: the hopping `1` through the
+    /// `flux` in units of `2 pi`, and `U = 4` on every site.
+    pub(crate) fn flux_ring(sites: usize, flux: f64) -> Model {
+        let chain = Lattice::chain(sites, true).expect("chain");
+        let hopping = Hopping { t: vec![1.0], flux };
+        hubbard_lattice(&chain, &hopping, &vec![4.0; sites], 0.0).expect("model")
+    }
+
+    /// The pairs `(up, down)` of the `sites` sites of a lattice model,
+    /// the spin `s` of the site `i` being the mode `2 i + s`.
+    pub(crate) fn pairs(sites: usize) -> Vec<(FactorId, FactorId)> {
+        (0..sites)
+            .map(|site| (FactorId::new(2 * site), FactorId::new(2 * site + 1)))
+            .collect()
+    }
+
+    /// The time reversal of the `sector` of the fermions of a lattice
+    /// model, every site one pair.
+    pub(crate) fn reversal(model: &Model, sector: &Sector) -> TimeReversal {
+        let pairs = pairs(model.space.n_factors() / 2);
+        TimeReversal::new(&model.space, sector, &pairs, &[]).expect("time reversal")
+    }
 
     /// Whether `found` is refused with an `InvalidInput` of the time
     /// reversal: the message starts with `start` and carries `fragment`.

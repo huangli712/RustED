@@ -173,10 +173,12 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
-    use fir::linalg::DenseMat;
+        use fir::linalg::DenseMat;
+        use fir::sparse::Csr;
 
     use super::super::options::FtlmOpts;
-    use crate::blocks::{BlockBasis, ProjectionRepr, Transform};
+        use crate::assembly::Action;
+        use crate::blocks::{BlockBasis, ProjectionRepr, Transform};
     use crate::dense::MatrixExt;
     use crate::hilbert::Spin;
     use crate::operators::Elem;
@@ -189,10 +191,19 @@ mod tests {
     use crate::dense::eigh;
     use crate::sampling::random_unit;
     use crate::symmetry::build_blocks;
-    use crate::testing::{
-        action_of_matrix, close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries,
-        total_number,
-    };
+    use crate::testing::{close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number};
+
+    /// The action through the sparse matrix of the dense `matrix`: the
+    /// transition-table representation of a block assembled by
+    /// `Expr::assemble_projected`, for the tests of the spectrum.
+    pub(crate) fn action_of_matrix(matrix: &DenseMat) -> Action<'static> {
+        let (rows, cols) = (matrix.nrows(), matrix.ncols());
+        let entries: Vec<(usize, usize, Complex)> = (0..rows)
+            .flat_map(|r| (0..cols).map(move |c| (r, c, matrix.get(r, c))))
+            .filter(|(_, _, value)| *value != Complex::ZERO)
+            .collect();
+        Action::from_csr(Csr::from_entries(rows, cols, entries))
+    }
 
     /// `f(a)` of the Hermitian `a` by its dense eigendecomposition.
     fn function(a: &DenseMat, f: impl Fn(f64) -> f64) -> DenseMat {

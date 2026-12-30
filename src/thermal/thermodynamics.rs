@@ -81,14 +81,14 @@ mod tests {
     use crate::thermal::{LtlmOpts, TpqOpts};
 
     use crate::sampling::gaussian_start;
-    use crate::testing::spin_up_fermions;
+    use crate::testing::modes;
     use crate::thermal::{canonical_tpq, ltlm};
 
     /// With one Krylov vector the two leave-one-out energies are the
     /// occupations of the two starts, even when one weight is tiny.
     #[test]
     fn the_cold_single_level_keeps_both_jackknife_samples() {
-        let space = spin_up_fermions(1);
+        let space = modes(1).0;
         let blocks = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
         let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let identity = [Expr::new(Complex::ONE, vec![])];

@@ -271,7 +271,7 @@ mod tests {
     use crate::operators::spin_dot;
     use crate::symmetry::su2::coupled_total_squared;
     use crate::symmetry::{particle_hole, spin_inversion};
-    use crate::testing::{hubbard_ring, spectrum, square, symmetries_of, translations};
+    use crate::testing::{hubbard_ring, ring_symmetries, spectrum, square, translations};
 
     /// The spectrum of the whole space of the `model`.
     fn whole_spectrum(model: &Model) -> Vec<f64> {
@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn every_supported_combination_is_verified() {
         let model = hubbard_ring(4, 1.0, 4.0, 2.0);
-        let symmetries = symmetries_of(&model);
+        let symmetries = ring_symmetries(&model, 4);
         let full = whole_spectrum(&model);
         assert_eq!(full.len(), 256);
         let (mut plain, mut turned) = (0, 0);
@@ -388,7 +388,7 @@ mod tests {
     #[test]
     fn spin_resolves_the_point_group_blocks_of_the_six_site_ring() {
         let model = hubbard_ring(6, 1.0, 4.0, 2.0);
-        let symmetries = symmetries_of(&model);
+        let symmetries = ring_symmetries(&model, 6);
         let sector =
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
         assert_eq!(sector.len(), 400);
@@ -418,7 +418,7 @@ mod tests {
     #[test]
     fn the_structured_projections_come_from_the_single_symmetries() {
         let model = hubbard_ring(4, 1.0, 4.0, 2.0);
-        let symmetries = symmetries_of(&model);
+        let symmetries = ring_symmetries(&model, 4);
         for entry in SYMMETRY_COMBINATIONS {
             let methods = unchecked(entry.methods);
             let has = |method| methods.contains(&method);
@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn an_involution_leaving_the_sectors_keeps_dense_blocks() {
         let model = hubbard_ring(4, 1.0, 4.0, 2.0);
-        let mut symmetries = symmetries_of(&model);
+        let mut symmetries = ring_symmetries(&model, 4);
         let mut modes = Vec::new();
         for site in 0..4 {
             for spin in [Spin::Up, Spin::Down] {
@@ -595,7 +595,7 @@ mod tests {
     #[test]
     fn spin_resolves_the_automatic_partition() {
         let model = hubbard_ring(4, 1.0, 4.0, 2.0);
-        let symmetries = symmetries_of(&model);
+        let symmetries = ring_symmetries(&model, 4);
         let plain = build_blocks(
             &model.space,
             &model.hamiltonian,
@@ -750,7 +750,7 @@ mod tests {
     #[test]
     fn the_time_reversal_is_checked_and_cuts_no_block() {
         let model = hubbard_ring(4, 1.0, 4.0, 2.0);
-        let symmetries = symmetries_of(&model);
+        let symmetries = ring_symmetries(&model, 4);
         let (flux, mut perturbation) = (0.3, Vec::new());
         for site in 0..4 {
             let next = (site + 1) % 4;
@@ -789,7 +789,7 @@ mod tests {
                 .expect("the same methods build without the reversal");
         }
 
-        let mut none = symmetries_of(&model);
+        let mut none = ring_symmetries(&model, 4);
         none.pairs.clear();
         let err = build_blocks(
             &model.space,

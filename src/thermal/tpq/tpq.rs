@@ -234,9 +234,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::sampling::gaussian_start;
-    use crate::testing::{
-        applied, chain, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
-    };
+    use crate::testing::{applied, chain, close, fock_blocks, hopping, hubbard, overlap, thermal, thermodynamics};
     use crate::thermal::ftlm;
 
     /// The mean of `values` and the spread around it.
@@ -355,7 +353,7 @@ mod tests {
             ..TpqOpts::default()
         };
         let found = canonical_tpq(h, space, &blocks, &[beta], &[], &opts).expect("canonical_tpq");
-        let (energy, entropy, _, _) = dense(h, &[], space, &sector, beta);
+        let (energy, entropy, _, _) = thermodynamics(h, &[], space, &sector, beta);
         let matrix = h.assemble(space, &sector, &sector, 0.0).expect("assemble");
         let (e, _) = eigh(&matrix).expect("eigh");
         let weights: Vec<f64> = e.iter().map(|x| (-beta * (x - e[0])).exp()).collect();
@@ -432,7 +430,7 @@ mod tests {
                 exact.heat_capacity(),
                 "the heat capacity",
             );
-            let (_, _, _, values) = dense(&h, &observables, &space, &whole, beta);
+            let (_, _, _, values) = thermodynamics(&h, &observables, &space, &whole, beta);
             for (o, &value) in values.iter().enumerate() {
                 close(found.observables[0][o].mean, value, "the observable {o}");
             }
