@@ -20,7 +20,7 @@ use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::error::Error;
 use rusted::lineshape::Broadening;
 use rusted::operators::{Elem, Expr};
-use rusted::realtime::{StateEvolutionOpts, StateTrajectory};
+use rusted::realtime::{StateEvolution, StateEvolutionOpts};
 use rusted::thermal::ThermalState;
 use rusted::xray::{LineWidth, RixsOpts, SpectralCurve, SpectralCurve2D, TransientState, XasOpts};
 
@@ -354,7 +354,7 @@ pub fn excite(
     dt: f64,
     nt: usize,
     stride: usize,
-) -> Result<StateTrajectory, Error> {
+) -> Result<StateEvolution, Error> {
     let model = &solved.model;
     let number = |id| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
     let metal = model.metal;

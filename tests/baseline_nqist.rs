@@ -36,7 +36,7 @@ use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagonalizationOpts;
 use rusted::greens::LehmannOpts;
 use rusted::hilbert::{Charge, FactorId, Sector};
-use rusted::models::{BathCoupling, LocalHamiltonian, Model, PhononCoupling, PhononSpec};
+use rusted::models::{BathLevel, LocalHamiltonian, Model, PhononCoupling, PhononSpec};
 use rusted::operators::{Elem, Expr};
 use rusted::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
 use rusted::thermal::ThermalState;
@@ -550,7 +550,7 @@ struct Case {
     after: LocalHamiltonian,
 
     /// The bath levels.
-    bath: &'static [BathCoupling],
+    bath: &'static [BathLevel],
 
     /// The phonon `(nph, omega, lambda)`, the coupling before and after
     /// the quench, coupled to the doublon of the first orbital; `None`
@@ -558,57 +558,57 @@ struct Case {
     phonon: Option<(usize, f64, f64, f64)>,
 }
 
-const BATH_SINGLEBAND: &[BathCoupling] = &[
-    BathCoupling {
+const BATH_SINGLEBAND: &[BathLevel] = &[
+    BathLevel {
         imp_mode: 0,
         eps: 0.5,
         v: 0.4,
     },
-    BathCoupling {
+    BathLevel {
         imp_mode: 1,
         eps: -0.3,
         v: 0.35,
     },
 ];
 
-const BATH_TWOBAND: &[BathCoupling] = &[
-    BathCoupling {
+const BATH_TWOBAND: &[BathLevel] = &[
+    BathLevel {
         imp_mode: 0,
         eps: 0.5,
         v: 0.3,
     },
-    BathCoupling {
+    BathLevel {
         imp_mode: 1,
         eps: -0.8,
         v: 0.35,
     },
 ];
 
-const BATH_THREEBAND: &[BathCoupling] = &[
-    BathCoupling {
+const BATH_THREEBAND: &[BathLevel] = &[
+    BathLevel {
         imp_mode: 0,
         eps: 0.5,
         v: 0.3,
     },
-    BathCoupling {
+    BathLevel {
         imp_mode: 1,
         eps: -0.8,
         v: 0.35,
     },
-    BathCoupling {
+    BathLevel {
         imp_mode: 2,
         eps: 0.9,
         v: 0.3,
     },
 ];
 
-const BATH_HOLSTEIN: &[BathCoupling] = &[
-    BathCoupling {
+const BATH_HOLSTEIN: &[BathLevel] = &[
+    BathLevel {
         imp_mode: 0,
         eps: 0.5,
         v: 0.4,
     },
-    BathCoupling {
+    BathLevel {
         imp_mode: 1,
         eps: 0.5,
         v: 0.4,

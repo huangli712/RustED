@@ -334,7 +334,7 @@ weight `w_n / Z_shift` lies below `cutoff`: its weight is set to exactly
 zero and the state flags it, nothing else changes (no eigenstate is
 removed, `emin`, `Z_shift`, the other weights and the diagonalization
 stay, and so do the intermediate states and the energies of the
-propagation). The returned `TruncatedThermal { state, omitted }` reports
+propagation). The returned `MaskedThermalState { state, omitted }` reports
 `omitted`, the sum of the masked weights over the `Z_shift` before the
 masking, including all earlier cuts. A cutoff of zero adds no mask;
 the evaluations are then
@@ -1519,7 +1519,7 @@ the three-term recurrence without them.
    dimension of the block. It is taken when the peak of one sample fits
    `opts.budget`, and as many start vectors are handled at the same
    time as the budget holds samples of that peak.
- * The free path, `Tridiagonal` and `tridiagonalize_free`, runs the
+ * The free path, `Tridiagonalization` and `tridiagonalize_free`, runs the
    recurrence without its basis and regenerates the vectors in a second
    pass, with the coefficients of the first, for the exponentials
    (`exp_minus`); the product of the operator must be deterministic. It
@@ -1659,7 +1659,7 @@ only the shells the lists name are used, the others being left out.
 
 The Lanczos recurrences of `src/krylov/tridiagonal.rs` come in two forms, as
 "Partial thermal spectra" and "FTLM without a stored basis" tell: the
-stored basis `LanczosBasis` and the basis-free `Tridiagonal`.
+stored basis `LanczosBasis` and the basis-free `Tridiagonalization`.
 
  * `LanczosBasis::eigen()` is the eigendecomposition of the Jacobi matrix,
    taken once and kept: the values ascending, the eigenvectors by
@@ -1668,7 +1668,7 @@ stored basis `LanczosBasis` and the basis-free `Tridiagonal`.
    vector `sum_k coordinates[k] q_k` of that basis. The accessors
    changed none of the numbers: the outputs on three fixed inputs were
    the same bit for bit before and after.
- * `Tridiagonal::eigen()` is kept the same way; `alphas`, `betas`,
+ * `Tridiagonalization::eigen()` is kept the same way; `alphas`, `betas`,
    `norm` and `steps` are the recurrence itself; `terminal()` is the
    coupling measured at the step the recurrence stopped, the one the
    terminator continues from, and `0` when it stopped by a breakdown, on
@@ -1683,7 +1683,7 @@ stored basis `LanczosBasis` and the basis-free `Tridiagonal`.
    whose norm off the deflating vectors is below `1e-8` of its norm is
    refused: it lies in their span, and its rounding would otherwise be
    normalized into a direction. The deflating vectors must be
-   orthonormal, and neither `LanczosBasis` nor `Tridiagonal` keeps a copy of
+   orthonormal, and neither `LanczosBasis` nor `Tridiagonalization` keeps a copy of
    them: the stored basis is built orthogonal to them in its first pass,
    and on the basis-free path the caller passes the projected product
    `P H P` to both passes.
@@ -2468,7 +2468,7 @@ norm_error }` are reached through `rusted::krylov`.
 
 `src/realtime/state.rs` evolves one state vector on one block in real
 time, for a block too large for the dense evolution of `OperatorEvolution` and
-for operators of a single time: `StateTrajectory { times, expectations,
+for operators of a single time: `StateEvolution { times, expectations,
 entropies, states, norm_error, energy_error }` holds what was recorded, the
 expectation value of the operator `o` at the recorded step `k` being
 `expectations[o][k]` and `entropies[k]` being empty unless a subsystem
@@ -2605,7 +2605,7 @@ of times is taken at a time.
    Generic `evolve_two_time` pairs and observables can still be bosonic.
    `evolve_greens` evaluates `(c_a, c_b^dag)` and `(c_a^dag, c_b)` for
    every two of the modes, read
-   as `GreenEvolution::{greens_gtr, greens_les, greens_ret, occupation}`
+   as `TwoTimeGreen::{greens_gtr, greens_les, greens_ret, occupation}`
    in the conventions of `OperatorEvolution`: `G^<(t_n, t_m)` is `+i` times
    the conjugate of `<c_a^dag(t_n) c_b(t_m)>`, and the half of the grid
    with `n < m` follows from `G^>(t_n, t_m) = -conj(G^>(t_m, t_n))` and
@@ -4826,3 +4826,60 @@ Krylov table above, the rest is private or `pub(crate)`.
  * `testing::near` is `slices_close` beside `matrices_close`; the
    private `near` of `realtime/twotime.rs` (two scalars) and of
    `xray/geometry.rs` (two `[f64; 3]`) are different things and stay.
+
+### Type names (2026-12-31)
+
+The review of every struct name of the crate; the enums and the type
+aliases were not reviewed. The public types come first, the rest is
+private, `pub(super)` or `pub(crate)`. No compatibility aliases.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `thermal` | `TruncatedThermal` | `MaskedThermalState`, the state whose weights are masked and the masked weights |
+| `diagonalization` | `GroundSubspace` | `GroundLevel`, the ground level of a partial spectrum |
+| `greens` | `GreenEvolution` | `TwoTimeGreen`, beside `SingleParticleGreen` and `TwoTimeEvolution` |
+| `realtime` | `StateTrajectory` | `StateEvolution`, beside `OperatorEvolution` and `TwoTimeEvolution` |
+| `models` | `BathCoupling` | `BathLevel`, a bath level coupled to the impurity mode |
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `budget` | the field `MemoryLimits.total` | `MemoryLimits.peak`, as `StorageBounds.peak` |
+| `thermal` | `FtlmCall`, `LtlmCall`, `TpqCall` | `FtlmRequest`, `LtlmRequest`, `TpqRequest`, as `StateSpectrumRequest` |
+| `thermal` | `ftlm::Tail` | `TailRequest`; `diagonalization::Tail` is the tail of a block and stays |
+| `thermal` | `ftlm::WholeRunUsage` | `budget::MemoryUsage`, whose `saturating_allowances` it was |
+| `thermal` | `ftlm::Gathered` | `SplicedRun` |
+| `diagonalization` | `Lowest` | `LowestState` |
+| `greens`, `correlation`, `response` | `BlockPair`, `SusceptibilityBlock`, `ResponseBlock` | `BlockPairTerms`, the Lehmann terms of one pair of blocks |
+| `greens` | `LehmannPole`, the private `Pole` | `LehmannTerm`, `MergedTerm` |
+| `dynamics` | `BlockPair` | `BlockJumps`, the jumps from one source block |
+| `krylov` | `Tridiagonal` | `Tridiagonalization`, beside `JacobiMatrix` |
+| `krylov` | `PassStats` | `Tally`, as its field `tally` |
+| `spectral` | `Matsubara` | `MatsubaraAxis` |
+| `assembly` | `Compensated` | `CompensatedSum` |
+| `assembly` | `Counted` | `CountedTerms` |
+| `assembly` | `Preparation` | `PreparationBytes`, by `preparation_bytes` |
+| `assembly` | `Violation` | `HermiticityTest`, the test of a range of columns |
+| `assembly` | `Jump` | `JumpSearch`, the search; `BlockTransition` is the result |
+| `assembly` | `Images` | `ImageSource`; the variant `ProjectionRepr::Images` stays |
+| `symmetry` | `Local` | `LocalMultiplet` |
+| `models` | `BondHop` | `BondHopping` |
+| `cli` | `presets::Slater` | `SlaterIntegrals` |
+
+ * `ftlm::Contribution` stays beside the `Draw` of `ltlm` and `tpq`: their
+   rows are not the same, `3 + observables` numbers against
+   `4 + observables`.
+ * The error strings of the renamed types follow them, `TwoTimeGreen:`
+   and `Tridiagonalization::expand:` among them; `Matsubara:` is the
+   axis and stays.
+
+### Module names (2026-12-31)
+
+The three files of the entries of the sampling methods carried the name
+of their directory; they are named by their subject now, the entries
+they hold unchanged. No path outside `thermal` named them.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `thermal` | `ftlm/ftlm.rs` | `ftlm/trace.rs`, the thermal trace by `ftlm` |
+| `thermal` | `ltlm/ltlm.rs` | `ltlm/correction.rs`, the low-temperature correction by `ltlm` |
+| `thermal` | `tpq/tpq.rs` | `tpq/canonical.rs`, the canonical ensemble by `canonical_tpq` |

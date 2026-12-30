@@ -33,7 +33,7 @@ use rusted::impurity::{
 };
 use rusted::lineshape::Broadening;
 use rusted::models::{
-    BathCoupling, Heisenberg, Kanamori, LocalHamiltonian, Model, PhononCoupling, PhononSpec,
+    BathLevel, Heisenberg, Kanamori, LocalHamiltonian, Model, PhononCoupling, PhononSpec,
 };
 use rusted::operators::{Elem, Expr, Term};
 use rusted::realtime::SpectralQuench;
@@ -340,7 +340,7 @@ fn impurity_model(args: &[&str]) -> Model {
                     bz,
                 },
             };
-            let levels: Vec<BathCoupling> = value(args, "--bath")
+            let levels: Vec<BathLevel> = value(args, "--bath")
                 .unwrap_or("")
                 .split(',')
                 .filter(|text| !text.is_empty())
@@ -353,7 +353,7 @@ fn impurity_model(args: &[&str]) -> Model {
                         .expect("a hybridization")
                         .parse()
                         .expect("a hybridization");
-                    BathCoupling { imp_mode, eps, v }
+                    BathLevel { imp_mode, eps, v }
                 })
                 .collect();
             let nph = count_of(args, "--phonon-nph", "0");

@@ -25,7 +25,7 @@
 
 use std::error::Error;
 
-use rusted::realtime::StateTrajectory;
+use rusted::realtime::StateEvolution;
 use rusted::xray::{SpectralCurve, TransientState};
 
 use crate::model::{Cluster, Mode};
@@ -203,7 +203,7 @@ fn evolve(
     setup: &Setup,
     pulse: &Pulse,
     ground: &[(usize, usize)],
-) -> Result<Vec<StateTrajectory>, Box<dyn Error>> {
+) -> Result<Vec<StateEvolution>, Box<dyn Error>> {
     let mut trajectories = Vec::new();
     for &(b, m) in ground {
         let psi = solved.eigenvector(b, m);
@@ -392,7 +392,7 @@ fn step(setup: &Setup, delay: f64) -> usize {
 /// every component evolved on its own and mixed with equal weights.
 fn pumped(
     solved: &Solved,
-    trajectories: &[StateTrajectory],
+    trajectories: &[StateEvolution],
     ground: &[(usize, usize)],
     k: usize,
 ) -> Result<TransientState, Box<dyn Error>> {
@@ -409,7 +409,7 @@ fn pumped(
 fn snapshots(
     solved: &Solved,
     setup: &Setup,
-    trajectories: &[StateTrajectory],
+    trajectories: &[StateEvolution],
     ground: &[(usize, usize)],
 ) -> Result<Vec<Snapshot>, Box<dyn Error>> {
     let (gamma, gamma_h, sigma) = (setup.gamma, setup.gamma_h, setup.sigma);
@@ -458,7 +458,7 @@ fn snapshots(
 fn examine(
     solved: &Solved,
     setup: &Setup,
-    trajectories: &[StateTrajectory],
+    trajectories: &[StateEvolution],
     ground: &[(usize, usize)],
     checks: &mut Vec<Check>,
     label: &str,
