@@ -573,7 +573,7 @@ mod tests {
     /// Every site of a periodic lattice has the coordination of its
     /// lattice.
     #[test]
-    fn coordination_numbers_of_the_periodic_lattices() {
+    fn every_site_of_a_periodic_lattice_has_the_coordination_of_its_lattice() {
         let cases = [
             (Lattice::chain(4, true), 2),
             (Lattice::square(3, 4, [true; 2]), 4),
@@ -606,7 +606,7 @@ mod tests {
     /// The number of the bonds of the first shell, and twice as many
     /// directed bonds.
     #[test]
-    fn bond_counts_of_the_periodic_lattices() {
+    fn the_first_shell_gives_its_bonds_and_twice_as_many_directed_bonds() {
         let cases = [
             (Lattice::chain(5, true), 5),
             (Lattice::square(3, 4, [true; 2]), 24),
@@ -645,7 +645,7 @@ mod tests {
 
     /// The shells of the square lattice and the vectors of its bonds.
     #[test]
-    fn shells_and_vectors_of_the_square_lattice() {
+    fn the_square_lattice_gives_its_shells_and_the_vectors_of_its_bonds() {
         let lattice = Lattice::square(4, 4, [true; 2]).expect("the lattice");
         let distances = [1.0, 2.0f64.sqrt(), 2.0, 5.0f64.sqrt()];
         for (shell, distance) in distances.into_iter().enumerate() {
@@ -706,7 +706,7 @@ mod tests {
     /// The cells, the sites, the volumes and the positions of the
     /// lattices.
     #[test]
-    fn cells_sites_and_volumes() {
+    fn the_lattices_give_their_cells_sites_volumes_and_positions() {
         let hexagonal = 12.0 * height();
         let cases = [
             (Lattice::chain(5, false).expect("the lattice"), 5, 5, 5.0),

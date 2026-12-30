@@ -120,7 +120,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::models::{hubbard_cluster, spin_boson_model};
-    use crate::testing::{agree, whole_spectrum};
+    use crate::testing::{eigenvalues_close, whole_spectrum};
 
     /// The eigenvalues of the dense matrix of the Holstein cluster built
     /// from the phonon matrix elements `b |m> = sqrt(m) |m - 1>` on the
@@ -215,7 +215,10 @@ mod tests {
             let found = whole_spectrum(&model);
             let expected = reference(&cluster, &g, &omega, &[0.0, 0.0], 3);
             assert_eq!(found.len(), expected.len());
-            assert!(agree(&found, &expected, 1e-12), "{g:?}: {found:?}");
+            assert!(
+                eigenvalues_close(&found, &expected, 1e-12),
+                "{g:?}: {found:?}"
+            );
         }
         // the Zeeman field `sum_i h_i (n_{i down} - n_{i up})`, added to
         // the Hamiltonian term by term
@@ -232,14 +235,14 @@ mod tests {
         let found = whole_spectrum(&model);
         let expected = reference(&cluster, &g, &omega, &zeeman, 3);
         assert_eq!(found.len(), expected.len());
-        assert!(agree(&found, &expected, 1e-12), "{found:?}");
+        assert!(eigenvalues_close(&found, &expected, 1e-12), "{found:?}");
     }
 
     /// A cluster that is not made of fermionic sites, lists that are not
     /// one per site, a coupling that is not finite, a frequency that is
-    /// not positive and a phonon of a single level are rejected.
+    /// not positive and a phonon of a single level are refused.
     #[test]
-    fn invalid_parameters_are_rejected() {
+    fn invalid_parameters_are_refused() {
         let cluster = hubbard_cluster(1, &[0.0], &[], &[1.0], 0.0).expect("cluster");
         let (g, omega) = ([0.7], [1.1]);
         assert!(holstein_cluster(&cluster, &g, &omega, 2).is_ok());

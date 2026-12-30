@@ -593,9 +593,9 @@ mod tests {
         assert!(gap < 1e-12, "block eigenvalues: {gap:.3e}");
     }
 
-    /// Invalid bath levels and phonons are rejected.
+    /// Invalid bath levels and phonons are refused.
     #[test]
-    fn rejects_invalid_inputs() {
+    fn invalid_bath_levels_and_phonons_are_refused() {
         let ham = LocalHamiltonian::SingleBand {
             mu: 0.0,
             u: 2.0,

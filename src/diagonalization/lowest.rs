@@ -335,8 +335,9 @@ mod tests {
     use crate::diagonalization::{diagonalize, diagonalize_lowest};
     use crate::symmetry::build_blocks;
     use crate::testing::{
-        agree_lowest, agree_within, dense_spectrum, fock_blocks, held_of, hermitian_action,
-        hubbard, hubbard_ring, multiplets_of, ring_symmetries, ring_translation, sharded_chain,
+        assert_close_within, assert_lowest_eigenvalues, dense_spectrum, fock_blocks, held_of,
+        hermitian_action, hubbard, hubbard_ring, multiplets_of, ring_symmetries, ring_translation,
+        sharded_chain,
     };
 
     /// Largest distance between the `low` eigenpairs of the blocks and

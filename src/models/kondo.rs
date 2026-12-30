@@ -187,7 +187,7 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::hilbert::{Charge, Sector};
 
-    use crate::testing::{agree, deviation, hamiltonian_block, spectrum};
+    use crate::testing::{deviation, eigenvalues_close, hamiltonian_block, spectrum};
 
     /// The sorted eigenvalues of the Hamiltonian of the `model` in the
     /// sector of the `charges`.
@@ -229,7 +229,10 @@ mod tests {
             expected.extend(repeat_n(0.0, spin + 1));
             expected.extend(repeat_n(2.0 * level, spin + 1));
             expected.sort_by(f64::total_cmp);
-            assert!(agree(&found, &expected, 1e-12), "{spin} {j_h}: {found:?}");
+            assert!(
+                eigenvalues_close(&found, &expected, 1e-12),
+                "{spin} {j_h}: {found:?}"
+            );
             let s = spin as f64 / 2.0;
             let mut expected = Vec::new();
             for j2 in (spin.abs_diff(1)..=spin + 1).step_by(2) {
@@ -240,7 +243,10 @@ mod tests {
             expected.sort_by(f64::total_cmp);
             let found = sector_spectrum(&model, &[Charge::NFermion(1)]);
             assert_eq!(found.len(), 2 * (spin + 1));
-            assert!(agree(&found, &expected, 1e-12), "{spin} {j_h}: {found:?}");
+            assert!(
+                eigenvalues_close(&found, &expected, 1e-12),
+                "{spin} {j_h}: {found:?}"
+            );
         }
     }
 
@@ -280,7 +286,7 @@ mod tests {
             expected.sort_by(f64::total_cmp);
             let found = sector_spectrum(&model, &[Charge::NFermion(1)]);
             assert!(
-                agree(&found, &expected, 1e-12),
+                eigenvalues_close(&found, &expected, 1e-12),
                 "{j_h} {t}: {found:?} vs {expected:?}"
             );
         }
@@ -328,7 +334,7 @@ mod tests {
         let sector = Sector::new(&model.space, &[]).expect("sector");
         let found = spectrum(&model, &[BlockBasis::Fock(sector)]);
         assert_eq!(found.len(), 128);
-        assert!(agree(&found, &expected, 1e-12), "{found:?}");
+        assert!(eigenvalues_close(&found, &expected, 1e-12), "{found:?}");
     }
 
     /// The Kondo lattice of one site is the Kondo model of one bath
@@ -412,9 +418,9 @@ mod tests {
     }
 
     /// A zero coupling leaves out its terms, and an unsupported flux
-    /// is rejected.
+    /// is refused.
     #[test]
-    fn kondo_lattice_zero_coupling_and_invalid_flux() {
+    fn a_zero_coupling_leaves_out_its_terms_and_an_unsupported_flux_is_refused() {
         let ring = Lattice::chain(4, true).expect("ring");
         let sites = ring.sites();
         let bonds = ring.neighbours(0).expect("bonds").len();
@@ -440,9 +446,9 @@ mod tests {
 
     /// A bath without a site, a localized spin coupled outside the bath,
     /// a hopping that is not between two distinct bath sites and a
-    /// spinless localized spin are rejected.
+    /// spinless localized spin are refused.
     #[test]
-    fn invalid_parameters_are_rejected() {
+    fn invalid_parameters_are_refused() {
         let kondo = Kondo {
             s2: 1,
             impurity: 0,

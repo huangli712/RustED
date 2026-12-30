@@ -295,7 +295,8 @@ mod tests {
     /// The two-electron spectrum of the rotationally invariant Kanamori
     /// interaction is `{U' - J (x3), U - J, U' + J, U + J}`.
     #[test]
-    fn the_two_electron_spectrum_of_the_kanamori_interaction_is_up_minus_j_u_minus_j_up_plus_j_u_plus_j() {
+    fn the_two_electron_spectrum_of_the_kanamori_interaction_is_up_minus_j_u_minus_j_up_plus_j_u_plus_j()
+     {
         let (u, up, j) = (2.0, 1.2, 0.3);
         let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
         let space = Space::new(

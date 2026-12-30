@@ -241,7 +241,7 @@ mod tests {
 
     use crate::hilbert::Sector;
 
-    use crate::testing::{agree, whole_spectrum};
+    use crate::testing::{eigenvalues_close, whole_spectrum};
 
     /// The energies
     /// `E_J = (j_ex / 2) [J (J + 1) - S_1 (S_1 + 1) - S_2 (S_2 + 1)]`
@@ -276,7 +276,7 @@ mod tests {
                 assert_eq!(model.space.dim(), (s1 + 1) * (s2 + 1));
                 let values = whole_spectrum(&model);
                 assert!(
-                    agree(&values, &coupled(s1, s2, j_ex), 1e-12),
+                    eigenvalues_close(&values, &coupled(s1, s2, j_ex), 1e-12),
                     "{s1} {s2} {j_ex}: {values:?}"
                 );
             }
@@ -286,7 +286,7 @@ mod tests {
     /// The spin-1/2 dimer `J S_1 . S_2`: the singlet at `-3 J / 4` and
     /// the triplet at `J / 4`.
     #[test]
-    fn spin_half_dimer() {
+    fn the_spin_half_dimer_has_the_singlet_at_minus_3_j_over_4_and_the_triplet_at_j_over_4() {
         let j = 1.3;
         let dimer = heisenberg_cluster(&Heisenberg {
             s2: vec![1, 1],
@@ -295,7 +295,7 @@ mod tests {
         })
         .expect("model");
         let (singlet, triplet) = (-3.0 * j / 4.0, j / 4.0);
-        assert!(agree(
+        assert!(eigenvalues_close(
             &whole_spectrum(&dimer),
             &[singlet, triplet, triplet, triplet],
             1e-12
@@ -337,7 +337,7 @@ mod tests {
             .expect("model");
             let expected = dimer(j, delta, h);
             assert!(
-                agree(&whole_spectrum(&model), &expected, 1e-12),
+                eigenvalues_close(&whole_spectrum(&model), &expected, 1e-12),
                 "{j} {delta} {h}: {expected:?}"
             );
         }
@@ -352,16 +352,16 @@ mod tests {
                 (0..=s2).map(|v| h * (v as f64 - s2 as f64 / 2.0)).collect();
             expected.sort_by(f64::total_cmp);
             assert!(
-                agree(&whole_spectrum(&lone), &expected, 1e-12),
+                eigenvalues_close(&whole_spectrum(&lone), &expected, 1e-12),
                 "{expected:?}"
             );
         }
     }
 
     /// A model without a site and a bond that is not between two
-    /// distinct sites are rejected.
+    /// distinct sites are refused.
     #[test]
-    fn invalid_parameters_are_rejected() {
+    fn invalid_parameters_are_refused() {
         let empty = Heisenberg {
             s2: Vec::new(),
             bonds: Vec::new(),
@@ -421,7 +421,7 @@ mod tests {
             field: 0.0,
         })
         .expect("model");
-        assert!(agree(
+        assert!(eigenvalues_close(
             &whole_spectrum(&built),
             &whole_spectrum(&model),
             1e-14
@@ -444,7 +444,7 @@ mod tests {
             field: 0.3,
         })
         .expect("model");
-        assert!(agree(
+        assert!(eigenvalues_close(
             &whole_spectrum(&built),
             &whole_spectrum(&model),
             1e-14
@@ -471,7 +471,7 @@ mod tests {
         let root = (j * j + d * d).sqrt() / 2.0;
         let mut expected = vec![j / 4.0, j / 4.0, -j / 4.0 - root, -j / 4.0 + root];
         expected.sort_by(f64::total_cmp);
-        assert!(agree(&whole_spectrum(&model), &expected, 1e-12));
+        assert!(eigenvalues_close(&whole_spectrum(&model), &expected, 1e-12));
     }
 
     /// The exchange zero leaves out the three terms of the exchange, an

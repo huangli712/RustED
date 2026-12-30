@@ -286,9 +286,9 @@ mod tests {
         assert_eq!(dimer.mode(1, Spin::Down).index(), 3);
     }
 
-    /// Inconsistent parameters are rejected.
+    /// Inconsistent parameters are refused.
     #[test]
-    fn rejects_inconsistent_parameters() {
+    fn inconsistent_parameters_are_refused() {
         for bad in [
             hubbard_cluster(0, &[], &[], &[], 0.0),
             hubbard_cluster(2, &[0.0], &[], &[1.0, 1.0], 0.0),
@@ -329,7 +329,7 @@ mod tests {
     /// The flux through a ring shifts the momenta; one more flux
     /// quantum changes nothing.
     #[test]
-    fn flux_through_the_ring() {
+    fn the_flux_through_a_ring_shifts_the_momenta_and_one_more_flux_quantum_changes_nothing() {
         let lattice = Lattice::chain(4, true).expect("lattice");
         let charges = [Charge::NUp(1), Charge::NDown(0)];
         let model = |flux: f64| {
@@ -348,7 +348,8 @@ mod tests {
     /// and the opposite flux conjugates it; half a flux quantum needs
     /// an even number of plaquettes.
     #[test]
-    fn flux_through_the_plaquettes() {
+    fn the_flux_through_the_plaquettes_keeps_the_hamiltonian_hermitian_and_the_opposite_flux_conjugates_it()
+     {
         let charges = [Charge::NUp(1), Charge::NDown(1)];
         let lattice = Lattice::square(3, 3, [true; 2]).expect("lattice");
         let model = |lattice: &Lattice, flux: f64| {
@@ -376,7 +377,7 @@ mod tests {
     /// take and a list `u` of the wrong length are refused, the lattice
     /// models naming the function asked.
     #[test]
-    fn lattice_models_reject_invalid_requests() {
+    fn lattice_models_refuse_invalid_requests() {
         let refused = |result: Result<Model, Error>| match result {
             Err(Error::InvalidInput(message)) => message,
             Ok(_) => panic!("not refused"),

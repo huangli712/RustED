@@ -92,7 +92,7 @@ mod tests {
     use crate::hilbert::Sector;
 
     use crate::dense::eigh;
-    use crate::testing::{agree, spectrum};
+    use crate::testing::{eigenvalues_close, spectrum};
 
     /// The eigenvalues of the dense matrix of the spin-boson model built
     /// from the boson matrix elements `b |n> = sqrt(n) |n - 1>`, a block
@@ -164,15 +164,18 @@ mod tests {
                 let found = spectrum(&model, &[BlockBasis::Fock(sector)]);
                 let expected = reference(spin, n_max, &omega, &lambda);
                 assert_eq!(found.len(), expected.len());
-                assert!(agree(&found, &expected, 1e-12), "{spin} {n_max}: {found:?}");
+                assert!(
+                    eigenvalues_close(&found, &expected, 1e-12),
+                    "{spin} {n_max}: {found:?}"
+                );
             }
         }
     }
 
     /// Bosonic modes without one coupling per frequency and a truncation
-    /// to a single level are rejected.
+    /// to a single level are refused.
     #[test]
-    fn invalid_parameters_are_rejected() {
+    fn invalid_parameters_are_refused() {
         let boson = SpinBoson {
             s2: 1,
             n_max: 2,

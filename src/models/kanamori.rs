@@ -335,9 +335,9 @@ mod tests {
         assert!(distance(&kanamori, &hubbard) < 1e-13);
     }
 
-    /// Inconsistent parameters are rejected.
+    /// Inconsistent parameters are refused.
     #[test]
-    fn rejects_inconsistent_parameters() {
+    fn inconsistent_parameters_are_refused() {
         let bad = Kanamori {
             n_sites: 0,
             ..Kanamori::uniform(2, 1.0, 0.8, 0.2)

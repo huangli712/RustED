@@ -337,8 +337,8 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::{diagonalize, diagonalize_thermal};
     use crate::testing::{
-        against_replay, agree_within, fock_blocks, held_of, hubbard, kept, replay, sharded_chain,
-        spectra,
+        against_replay, assert_close_within, fock_blocks, held_of, hubbard, kept, replay,
+        sharded_chain, spectra,
     };
 
     /// A space of `n` fermionic modes.
