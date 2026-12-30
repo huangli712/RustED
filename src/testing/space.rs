@@ -2,34 +2,10 @@
 // Project : RustED (风荷)
 // File    : src/testing/space.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the spaces, the sectors and the blocks of the tests, and the
-//           single-mode operators
+// Purpose : the spaces and the sectors of the unit tests
 //
 
-use fir::complex::Complex;
-use fir::linalg::DenseMat;
-
-use crate::blocks::BlockBasis;
-use crate::error::Error;
 use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
-use crate::models::Model;
-use crate::operators::{Elem, Expr};
-
-/// The product of the matrix `a` and the vector `x`.
-pub(super) fn times(a: &DenseMat, x: &[Complex]) -> Result<Vec<Complex>, Error> {
-    let mut y = vec![Complex::ZERO; a.nrows()];
-    for (i, y_i) in y.iter_mut().enumerate() {
-        for (j, &x_j) in x.iter().enumerate() {
-            *y_i += a.get(i, j) * x_j;
-        }
-    }
-    Ok(y)
-}
-
-/// The Fock blocks of the `sectors`.
-pub(crate) fn blocks(sectors: &[Sector]) -> Vec<BlockBasis> {
-    sectors.iter().cloned().map(BlockBasis::Fock).collect()
-}
 
 /// The space of one Hubbard site, the modes `(up, down)`, and their
 /// ids.
@@ -112,32 +88,6 @@ pub(crate) fn fermions(n: usize) -> Space {
     Space::new(factors).expect("Space::new")
 }
 
-/// A space of three spinless fermions.
-pub(crate) fn three() -> Space {
-    Space::new(
-        (0..3)
-            .map(|site| Factor::Fermion {
-                site,
-                orbital: 0,
-                spin: Spin::Up,
-            })
-            .collect(),
-    )
-    .expect("Space::new")
-}
-
-/// Space of `modes` spin-up fermions.
-pub(crate) fn spin_up_fermions(modes: usize) -> Space {
-    let factors: Vec<Factor> = (0..modes)
-        .map(|site| Factor::Fermion {
-            site,
-            orbital: 0,
-            spin: Spin::Up,
-        })
-        .collect();
-    Space::new(factors).expect("Space::new")
-}
-
 /// Two fermions of opposite spins, a boson with at most one boson
 /// and a spin `1/2`: the space and the identifiers of its factors.
 pub(crate) fn mixed_with_boson() -> (Space, [FactorId; 4]) {
@@ -164,19 +114,21 @@ pub(crate) fn mixed_with_boson() -> (Space, [FactorId; 4]) {
     (space, ids)
 }
 
-/// The annihilator of the mode.
-pub(crate) fn c(mode: usize) -> Expr {
-    Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(mode))])
-}
-
-/// The creation operator of the mode.
-pub(crate) fn cd(mode: usize) -> Expr {
-    Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
-}
-
-/// The sector of the `charges` of the space of the `model`.
-pub(crate) fn sector(model: &Model, charges: &[Charge]) -> Sector {
-    Sector::new(&model.space, charges).expect("sector")
+/// `ups` spin-up fermions, `downs` spin-down fermions and `spins`
+/// spins `1/2`, in this order: the bit of a slot is its position.
+pub(crate) fn mixed(ups: usize, downs: usize, spins: usize) -> Space {
+    let ups = (0..ups).map(|site| Factor::Fermion {
+        site,
+        orbital: 0,
+        spin: Spin::Up,
+    });
+    let downs = (0..downs).map(|site| Factor::Fermion {
+        site,
+        orbital: 0,
+        spin: Spin::Down,
+    });
+    let spins = (0..spins).map(|site| Factor::Spin { site, s2: 1 });
+    Space::new(ups.chain(downs).chain(spins).collect()).expect("Space::new")
 }
 
 /// The particle-number sector of two particles of the 4-site chain.

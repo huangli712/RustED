@@ -2,7 +2,7 @@
 // Project : RustED (风荷)
 // File    : src/testing/close.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the closeness checks of the unit tests
+// Purpose : the closeness checks and the assertions of the unit tests
 //
 
 use fir::complex::Complex;
@@ -11,7 +11,7 @@ use fir::linalg::DenseMat;
 use fir::math::max_abs_diff;
 use fir::testing::{is_close, is_close_complex, is_close_complex_slices, is_close_slices};
 
-use crate::xray::SpectralCurve2D;
+use crate::krylov::{Eigenpairs, Product};
 
 /// Whether two matrices agree entry by entry.
 pub(crate) fn matrices_close(a: &DenseMat, b: &DenseMat, tolerance: f64) -> bool {
@@ -45,24 +45,6 @@ pub(crate) fn agree_within_peak(found: &[f64], expected: &[f64], tolerance: f64)
     is_close_slices(found, expected, tolerance * peak, 0.0)
 }
 
-/// Whether every intensity of `found` is its `expected` one within
-/// `tolerance`, absolute and relative to the expected value, on the same
-/// grid; the intensity of a curve is `(&[f64], expected, tolerance)` by
-/// `slices_agree`.
-pub(crate) fn curves_agree(
-    found: &SpectralCurve2D,
-    expected: &SpectralCurve2D,
-    tolerance: f64,
-) -> bool {
-    found.omega_in == expected.omega_in
-        && found.loss == expected.loss
-        && found
-            .intensity
-            .iter()
-            .zip(&expected.intensity)
-            .all(|(a, b)| slices_agree(a, b, tolerance))
-}
-
 /// The largest `|a_ij - b_ij|`.
 pub(crate) fn deviation(a: &DenseMat, b: &DenseMat) -> f64 {
     max_abs_diff(a.as_slice(), b.as_slice())
@@ -80,21 +62,6 @@ pub(crate) fn close(value: f64, expected: f64, what: &str) {
 /// Every `a` is `b` within `1e-12`, absolute and relative.
 pub(crate) fn values_close(a: &[f64], b: &[f64]) -> bool {
     is_close_slices(a, b, 1e-12, 1e-12)
-}
-
-/// Assert two matrices agree entry by entry.
-pub(crate) fn assert_close(a: &DenseMat, b: &DenseMat, tol: f64) {
-    assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
-    for i in 0..a.nrows() {
-        for j in 0..a.ncols() {
-            assert!(
-                is_close_complex(a.get(i, j), b.get(i, j), tol, 0.0),
-                "({i}, {j}): {} vs {}",
-                a.get(i, j),
-                b.get(i, j)
-            );
-        }
-    }
 }
 
 /// Assert `y` is the `expected` product up to the rounding of the
@@ -115,7 +82,7 @@ pub(crate) fn close_loosely(value: f64, expected: f64, what: &str) {
     );
 }
 
-/// The given `value` is within `1e-9` relative of `expected`.
+/// The given `value` is within `1e-9` relative of itself: two results of the same kind.
 pub(crate) fn within_relative(value: f64, expected: f64, what: &str) {
     assert!(
         (value - expected).abs() <= 1e-9 * value.abs(),
@@ -172,4 +139,81 @@ pub(crate) fn strong(found: &[(f64, f64)], least: f64) -> Vec<(f64, f64)> {
         .into_iter()
         .filter(|line| line.1.abs() > least)
         .collect()
+}
+
+/// Whether the `found` are as many as the `expected` and each one
+/// within `tolerance` of that of its rank; `what` names the
+/// comparison in the failure.
+pub(crate) fn agree_within(what: &str, found: &[f64], expected: &[f64], tolerance: f64) {
+    assert_eq!(
+        found.len(),
+        expected.len(),
+        "{what}: {found:?} against {expected:?}"
+    );
+    for (a, b) in found.iter().zip(expected) {
+        assert!(
+            is_close(*a, *b, tolerance, tolerance),
+            "{what}: {a} against {b}, the whole lists {found:?} and {expected:?}"
+        );
+    }
+}
+
+/// Whether the eigenvalues `found` by a search are the lowest ones
+/// of the ascending `evals` of the dense spectrum: a search gives
+/// one Ritz vector per distinct eigenvalue at least, a degenerate
+/// partner may come with it or from `ground_level`, so the distinct
+/// values of `found` are the first of the distinct values of
+/// `evals`; `what` names the comparison in the failure.
+pub(crate) fn agree_lowest(what: &str, found: &[f64], evals: &[f64], tolerance: f64) {
+    let found = distinct(found);
+    let expected = distinct(evals);
+    agree_within(what, &found, &expected[..found.len()], tolerance);
+}
+
+/// Assert the pairs found are the `expected` lowest dense ones within
+/// `tol`, their residuals within `tol` and the true ones.
+pub(crate) fn assert_lowest(found: &Eigenpairs, expected: &[f64], matvec: &Product, tol: f64) {
+    assert_eq!(found.eigenvalues().len(), expected.len());
+    for (i, (&theta, &expected)) in found.eigenvalues().iter().zip(expected).enumerate() {
+        assert!(
+            (theta - expected).abs() <= tol,
+            "eigenvalue {i}: {theta} against {expected}"
+        );
+        assert!(
+            found.residuals()[i] <= tol,
+            "residual {i}: {}",
+            found.residuals()[i]
+        );
+        let v = found.eigenvector(i);
+        let hv = matvec(v).expect("matvec");
+        assert_eq!(hv.len(), v.len());
+        let residual = v
+            .iter()
+            .zip(&hv)
+            .map(|(&x, &hx)| (hx - x * Complex::from(theta)).abs_sqr())
+            .sum::<f64>()
+            .sqrt();
+        assert!(residual <= tol, "the true residual {i}: {residual}");
+        assert!(
+            (residual - found.residuals()[i]).abs() <= 1e-12,
+            "the reported residual {i}: {} against {residual}",
+            found.residuals()[i]
+        );
+    }
+}
+
+/// The values of the ascending `evals` that differ from the one kept
+/// before, two within `1e-8` of each other counted once: what a
+/// search from one start vector reports.
+pub(crate) fn distinct(evals: &[f64]) -> Vec<f64> {
+    let mut kept: Vec<f64> = Vec::new();
+    for &e in evals {
+        if kept
+            .last()
+            .is_none_or(|&last| (e - last).abs() > 1e-8 * (1.0 + e.abs()))
+        {
+            kept.push(e);
+        }
+    }
+    kept
 }

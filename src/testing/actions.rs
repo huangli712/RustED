@@ -3,12 +3,8 @@
 // File    : src/testing/actions.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the actions of the unit tests: an operator on a Fock sector
-//           through `build`, a dense matrix through its sparse form
+//           through `build`
 //
-
-use fir::complex::Complex;
-use fir::linalg::DenseMat;
-use fir::sparse::Csr;
 
 use crate::assembly::Action;
 use crate::error::Error;
@@ -75,16 +71,4 @@ pub(crate) fn action_within<'a>(
         resident_allowance,
         table,
     )
-}
-
-/// The action through the sparse matrix of the dense `matrix`: the
-/// transition-table representation of a block assembled by
-/// `Expr::assemble_projected`, for the tests of the spectrum.
-pub(crate) fn action_of_matrix(matrix: &DenseMat) -> Action<'static> {
-    let (rows, cols) = (matrix.nrows(), matrix.ncols());
-    let entries: Vec<(usize, usize, Complex)> = (0..rows)
-        .flat_map(|r| (0..cols).map(move |c| (r, c, matrix.get(r, c))))
-        .filter(|(_, _, value)| *value != Complex::ZERO)
-        .collect();
-    Action::from_csr(Csr::from_entries(rows, cols, entries))
 }

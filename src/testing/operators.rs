@@ -6,8 +6,6 @@
 //           matrix
 //
 
-use std::array::from_fn;
-
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
@@ -15,14 +13,14 @@ use fir::sparse::Csr;
 use fir::linalg::slice_dotc;
 
 use crate::error::Error;
-use crate::hilbert::{FactorId, Sector, Space, Spin};
+use crate::hilbert::{Charge, FactorId, Sector, Space, Spin};
 use crate::models::Model;
 use crate::operators::{Elem, Expr, Term};
 
 use crate::assembly::to_dense;
 use crate::dense::eigh;
+use crate::models::hubbard_chain;
 use crate::operators::hermitian_pair;
-use crate::testing::space::times;
 
 /// The ring current of the spin `spin` of a Hubbard ring of `sites`
 /// sites, `i (c^dag_j c_{j+1} - c^dag_{j+1} c_j)` summed over the ring:
@@ -42,34 +40,6 @@ pub(crate) fn ring_current(model: &Model, sites: usize, spin: Spin) -> Expr {
         ));
     }
     Expr::from_terms(terms)
-}
-
-/// `S^+_0 S^-_1 + S^-_0 S^+_1` between the first two sites of a Hubbard
-/// `model` as fermion bilinears, `S^+_i = c^dag_{i up} c_{i down}`:
-/// Hermitian, not invariant under the translation.
-pub(crate) fn spin_exchange(model: &Model) -> Expr {
-    let up = |site| model.mode(site, Spin::Up);
-    let down = |site| model.mode(site, Spin::Down);
-    Expr::from_terms(vec![
-        Term::new(
-            Complex::ONE,
-            vec![
-                Elem::Create(up(0)),
-                Elem::Annihilate(down(0)),
-                Elem::Create(down(1)),
-                Elem::Annihilate(up(1)),
-            ],
-        ),
-        Term::new(
-            Complex::ONE,
-            vec![
-                Elem::Create(down(0)),
-                Elem::Annihilate(up(0)),
-                Elem::Create(up(1)),
-                Elem::Annihilate(down(1)),
-            ],
-        ),
-    ])
 }
 
 /// The hopping `c^dag_{i up} c_{j up} + h.c.` between the sites `i`
@@ -126,17 +96,6 @@ pub(crate) fn product_with(a: DenseMat) -> impl Fn(&[Complex]) -> Result<Vec<Com
     move |x| times(&a, x)
 }
 
-/// The product of two matrices.
-pub(crate) fn product(a: &[Vec<Complex>], b: &[Vec<Complex>]) -> Vec<Vec<Complex>> {
-    (0..a.len())
-        .map(|i| {
-            (0..b[0].len())
-                .map(|j| (0..b.len()).map(|k| a[i][k] * b[k][j]).sum::<Complex>())
-                .collect()
-        })
-        .collect()
-}
-
 /// The diagonal matrix of the `entries`.
 pub(crate) fn diagonal(entries: &[f64]) -> DenseMat {
     let mut m = DenseMat::zeros(entries.len());
@@ -144,13 +103,6 @@ pub(crate) fn diagonal(entries: &[f64]) -> DenseMat {
         m.set(k, k, Complex::from(e));
     }
     m
-}
-
-/// The adjoint of the matrix.
-pub(crate) fn adjoint(a: &[Vec<Complex>]) -> Vec<Vec<Complex>> {
-    (0..a[0].len())
-        .map(|i| (0..a.len()).map(|j| a[j][i].conj()).collect())
-        .collect()
 }
 
 /// `a x` for the dense `a`.
@@ -209,6 +161,14 @@ pub(crate) fn dense_block(space: &Space, expr: &Expr, sector: &Sector) -> DenseM
     )
 }
 
+/// The dense block of the `operator` on the sector of the `charges` of
+/// a Hubbard cluster of `sites` sites, one mode of each spin a site.
+pub(crate) fn operator_block(operator: &Expr, sites: usize, charges: &[Charge]) -> DenseMat {
+    let cluster = hubbard_chain(sites, 0.0, 0.0, 0.0).expect("cluster");
+    let sector = Sector::new(&cluster.space, charges).expect("sector");
+    dense_block(&cluster.space, operator, &sector)
+}
+
 /// The diagonal of the dense matrix `a`.
 pub(crate) fn diagonal_of(a: &DenseMat) -> Vec<f64> {
     (0..a.nrows()).map(|r| a.get(r, r).re).collect()
@@ -234,6 +194,17 @@ pub(crate) fn product_by(a: &DenseMat) -> impl Fn(&[Complex]) -> Result<Vec<Comp
     move |x| times(a, x)
 }
 
+/// The product of the matrix `a` and the vector `x`.
+fn times(a: &DenseMat, x: &[Complex]) -> Result<Vec<Complex>, Error> {
+    let mut y = vec![Complex::ZERO; a.nrows()];
+    for (i, y_i) in y.iter_mut().enumerate() {
+        for (j, &x_j) in x.iter().enumerate() {
+            *y_i += a.get(i, j) * x_j;
+        }
+    }
+    Ok(y)
+}
+
 /// `coef` times the number operator of the mode `a`.
 pub(crate) fn number_operator(coef: f64, a: usize) -> Expr {
     Expr::from_terms(vec![Term::new(
@@ -250,6 +221,44 @@ pub(crate) fn number_sum(coef: f64, modes: &[FactorId]) -> Expr {
             .map(|id| Term::new(Complex::from(coef), vec![Elem::Number(*id)]))
             .collect(),
     )
+}
+
+/// `coef` times the product of the number operators of `a` and `b`.
+pub(crate) fn pair(coef: f64, a: usize, b: usize) -> Expr {
+    Expr::from_terms(vec![Term::new(
+        Complex::from(coef),
+        vec![
+            Elem::Number(FactorId::new(a)),
+            Elem::Number(FactorId::new(b)),
+        ],
+    )])
+}
+
+/// The sample operators of the tests of the operator blocks between
+/// the blocks of a three-site Hubbard cluster: single ladder
+/// operators, a number, their products and a sum reaching two blocks.
+pub(crate) fn sample_ops() -> [Expr; 6] {
+    let one = |elem: Elem| Expr::new(Complex::ONE, vec![elem]);
+    [
+        one(Elem::Annihilate(FactorId::new(1))),
+        one(Elem::Create(FactorId::new(4))),
+        one(Elem::Number(FactorId::new(3))),
+        Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Annihilate(FactorId::new(2)),
+                Elem::Annihilate(FactorId::new(1)),
+            ],
+        ),
+        Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(FactorId::new(2)),
+                Elem::Annihilate(FactorId::new(1)),
+            ],
+        ),
+        one(Elem::Annihilate(FactorId::new(0))) + one(Elem::Create(FactorId::new(1))),
+    ]
 }
 
 /// The operator of the total number of fermions of the `space`.
@@ -284,37 +293,25 @@ pub(crate) fn diagonal_product(
     }
 }
 
-/// `(z - a)^-1 b` by the spectral decomposition, `a` Hermitian.
-pub(crate) fn spectral(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
-    let (values, vectors) = eigh(a).expect("eigh");
-    let n = a.nrows();
-    let mut x = vec![Complex::ZERO; n];
-    for (k, &value) in values.iter().enumerate() {
-        let overlap: Complex = b
-            .iter()
-            .enumerate()
-            .map(|(i, &b_i)| vectors.get(i, k).conj() * b_i)
-            .sum();
-        let weight = overlap / (z - Complex::from(value));
-        for (i, x_i) in x.iter_mut().enumerate() {
-            *x_i += weight * vectors.get(i, k);
-        }
-    }
-    x
-}
-
 /// The absorption of the atom moves a core electron into the
 /// valence orbital, keeping its spin.
 pub(crate) fn absorption() -> Expr {
     excitation(0, 2) + excitation(1, 3)
 }
 
-/// The real part of a polarization.
-pub(crate) fn real(v: [Complex; 3]) -> [f64; 3] {
-    from_fn(|i| v[i].re)
+/// The annihilator of the mode.
+pub(crate) fn c(mode: usize) -> Expr {
+    Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(mode))])
 }
 
-/// The imaginary part of a polarization.
-pub(crate) fn imaginary(v: [Complex; 3]) -> [f64; 3] {
-    from_fn(|i| v[i].im)
+/// The creation operator of the mode.
+pub(crate) fn cd(mode: usize) -> Expr {
+    Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
+}
+
+/// The eigenstates of the Hamiltonian on the Fock `sector`.
+pub(crate) fn eigen(h: &Expr, space: &Space, sector: &Sector) -> (Vec<f64>, DenseMat) {
+    let dense = h.assemble(space, sector, sector, 0.0).expect("assemble");
+    let (energies, vectors) = eigh(&dense).expect("eigh");
+    (energies, vectors)
 }

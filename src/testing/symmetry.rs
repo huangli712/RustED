@@ -2,10 +2,10 @@
 // Project : RustED (风荷)
 // File    : src/testing/symmetry.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the symmetries of the models of the unit tests: the spin
-//           inversion, the pairs, the translation and the reflection of
-//           a Hubbard ring, its particle-hole transformation, the
-//           translations of a lattice and the images of an involution
+// Purpose : the symmetries of the models of the unit tests: the spin inversion
+//           and the translation of a Hubbard ring, its particle-hole
+//           transformation, the translations of a lattice and the images of an
+//           involution
 //
 
 use fir::complex::Complex;

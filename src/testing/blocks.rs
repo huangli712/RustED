@@ -2,10 +2,9 @@
 // Project : RustED (风荷)
 // File    : src/testing/blocks.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the blocks of the unit tests: the particle-number sectors
-//           as Fock blocks or as projected ones, the structured ones
-//           among them, the blocks of a sharded chain and the block of
-//           a multiplet
+// Purpose : the blocks of the unit tests: the particle-number sectors as Fock
+//           blocks or as projected ones, the structured ones among them, the
+//           blocks of a sharded chain and the block of a multiplet
 //
 
 use fir::complex::Complex;

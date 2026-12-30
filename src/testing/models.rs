@@ -2,8 +2,7 @@
 // Project : RustED (风荷)
 // File    : src/testing/models.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the model Hamiltonians of the unit tests and the symmetries on
-//           them
+// Purpose : the model Hamiltonians of the unit tests
 //
 
 use std::array::from_fn;
@@ -11,13 +10,12 @@ use std::array::from_fn;
 use fir::complex::Complex;
 
 use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
-use crate::blocks::{BlockBasis, Parity, ParityBasis, ProjectionRepr};
+use crate::blocks::BlockBasis;
 use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
-use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
+use crate::hilbert::{Charge, FactorId, Sector, Space, Spin};
 use crate::models::{Heisenberg, Hopping, Lattice, Model};
 use crate::operators::{Elem, Expr};
 use crate::realtime::SpectralQuench;
-use crate::symmetry::{SymmetrySpec, TimeReversal};
 use crate::xray::{Transition, TransitionKind, ValenceShell};
 
 use crate::atomic::{crystal_field, spin_orbit};
@@ -25,9 +23,8 @@ use crate::dense::{eigh, with_spin};
 use crate::diagonalization::diagonalize;
 use crate::models::{heisenberg_cluster, hubbard_chain, hubbard_cluster, hubbard_lattice};
 use crate::operators::hermitian_pair;
-use crate::symmetry::{particle_hole, spin_inversion};
 use crate::testing::operators::number_operator;
-use crate::testing::space::fermions;
+use crate::testing::space::{fermions, modes};
 
 /// Two valence levels `v1`, `v2` over a core level `c` after a quench:
 /// the states without a core hole hold one electron in `v1` or in `v2`,
@@ -71,79 +68,6 @@ pub(crate) fn hubbard_ring(sites: usize, t: f64, u: f64, mu: f64) -> Model {
     hubbard_cluster(sites, &eps, &bonds, &interactions, mu).expect("ring")
 }
 
-/// The symmetries of the Hubbard `model` of `sites` sites: the spin
-/// inversion of its pairs, the pairs of `S^2`, the translation by one
-/// site and the reflection.
-pub(crate) fn ring_symmetries(model: &Model, sites: usize) -> SymmetrySpec {
-    let pairs: Vec<(FactorId, FactorId)> = (0..sites)
-        .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
-        .collect();
-    let rotation: Vec<FactorId> = (0..sites)
-        .flat_map(|i| {
-            let next = (i + 1) % sites;
-            [model.mode(next, Spin::Up), model.mode(next, Spin::Down)]
-        })
-        .collect();
-    let reflection: Vec<FactorId> = (0..sites)
-        .flat_map(|i| {
-            let back = (sites - i) % sites;
-            [model.mode(back, Spin::Up), model.mode(back, Spin::Down)]
-        })
-        .collect();
-    SymmetrySpec {
-        involution: spin_inversion(&pairs),
-        pairs,
-        rotation,
-        reflection,
-        ..SymmetrySpec::default()
-    }
-}
-
-/// The particle-hole transformation `c -> (-1)^site c^dag` of the modes
-/// of the Hubbard `model` of `sites` sites: an involution on the
-/// half-filled sectors that keeps the hopping of a bipartite ring.
-pub(crate) fn ring_particle_hole(model: &Model, sites: usize) -> Vec<Expr> {
-    let mut modes = Vec::new();
-    for site in 0..sites {
-        for spin in [Spin::Up, Spin::Down] {
-            modes.push((
-                model.mode(site, spin),
-                if site.is_multiple_of(2) { 1.0 } else { -1.0 },
-            ));
-        }
-    }
-    particle_hole(&modes)
-}
-
-/// The translation by one site of the modes of the Hubbard `model` of
-/// `sites` sites: `(i, sigma)` goes to `(i + 1, sigma)`.
-pub(crate) fn ring_translation(model: &Model, sites: usize) -> Vec<FactorId> {
-    (0..2 * sites)
-        .map(|k| {
-            model.mode_of(
-                (k / 2 + 1) % sites,
-                0,
-                if k % 2 == 0 { Spin::Up } else { Spin::Down },
-            )
-        })
-        .collect()
-}
-
-/// The blocks a symmetry holds as orbits or images, the ones that are
-/// not empty.
-pub(crate) fn structured(blocks: Vec<BlockBasis>) -> Vec<BlockBasis> {
-    blocks
-        .into_iter()
-        .filter(|block| {
-            matches!(
-                block,
-                BlockBasis::Projected(projection)
-                    if !matches!(projection.kind(), ProjectionRepr::Dense(_)) && !projection.is_empty()
-            )
-        })
-        .collect()
-}
-
 /// A chain of `n_sites` Hubbard sites (see `models::hubbard_chain`).
 pub(crate) fn hubbard(n_sites: usize, t: f64, u: f64, mu: f64) -> (Space, Expr) {
     let model = hubbard_chain(n_sites, t, u, mu).expect("chain");
@@ -166,13 +90,8 @@ pub(crate) fn empty_level(beta: f64) -> (Space, Expr, FactorId) {
 /// and mode.
 fn level(eps: f64) -> (Space, Expr, FactorId) {
     let mode = FactorId::new(0);
-    let space = Space::new(vec![Factor::Fermion {
-        site: 0,
-        orbital: 0,
-        spin: Spin::Up,
-    }])
-    .expect("Space::new");
-    let h = Expr::new(Complex::from(eps), vec![Elem::Number(mode)]);
+    let space = fermions(1);
+    let h = number_operator(eps, 0);
     (space, h, mode)
 }
 
@@ -188,16 +107,7 @@ pub(crate) fn atom(u: f64, mu: f64) -> (Space, Expr, FactorId, FactorId) {
 /// core level at `-5`, the two levels mixed by `0.6 + 0.35 i` before the
 /// quench.
 pub(crate) fn coherent_levels() -> CoherentLevels {
-    let space = Space::new(
-        (0..3)
-            .map(|a| Factor::Fermion {
-                site: 0,
-                orbital: a,
-                spin: Spin::Up,
-            })
-            .collect(),
-    )
-    .expect("Space::new");
+    let space = fermions(3);
     let level =
         |a: usize, eps: f64| Expr::new(Complex::from(eps), vec![Elem::Number(FactorId::new(a))]);
     let lift = |a: usize| {
@@ -276,16 +186,7 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
 /// term is `t` for the Hamiltonian, `i t` for its first derivative
 /// and `- t` for its second one.
 pub(crate) fn spinless(length: usize, t: f64) -> (Space, Expr, Expr, Expr) {
-    let space = Space::new(
-        (0..length)
-            .map(|site| Factor::Fermion {
-                site,
-                orbital: 0,
-                spin: Spin::Up,
-            })
-            .collect(),
-    )
-    .expect("Space::new");
+    let space = modes(length).0;
     let bonds = |coef: Complex| -> Expr {
         (0..length)
             .map(|site| {
@@ -308,11 +209,6 @@ pub(crate) fn spinless(length: usize, t: f64) -> (Space, Expr, Expr, Expr) {
     )
 }
 
-/// The symmetries of a Hubbard ring.
-pub(crate) fn symmetries_of(model: &Model) -> SymmetrySpec {
-    ring_symmetries(model, model.space.n_factors() / 2)
-}
-
 /// The spin-1/2 Heisenberg chain of `sites` sites of the exchange
 /// `1`, open or a `ring`, in the `field` on `S^z`.
 pub(crate) fn chain(sites: usize, field: f64, ring: bool) -> Model {
@@ -326,14 +222,6 @@ pub(crate) fn chain(sites: usize, field: f64, ring: bool) -> Model {
     .expect("model")
 }
 
-/// The Hubbard ring of `sites` sites: the hopping `1` through the
-/// `flux` in units of `2 pi`, and `U = 4` on every site.
-pub(crate) fn flux_ring(sites: usize, flux: f64) -> Model {
-    let chain = Lattice::chain(sites, true).expect("chain");
-    let hopping = Hopping { t: vec![1.0], flux };
-    hubbard_lattice(&chain, &hopping, &vec![4.0; sites], 0.0).expect("model")
-}
-
 /// The Hubbard model on the periodic `lattice`, the hopping `1` and
 /// `U = 4` on every site, and the `(n, n)` sector of its space.
 pub(crate) fn square(lattice: &Lattice, n: usize, mu: f64) -> (Model, Sector) {
@@ -345,58 +233,6 @@ pub(crate) fn square(lattice: &Lattice, n: usize, mu: f64) -> (Model, Sector) {
     let model = hubbard_lattice(lattice, &hopping, &u, mu).expect("model");
     let sector = Sector::new(&model.space, &[Charge::NUp(n), Charge::NDown(n)]).expect("sector");
     (model, sector)
-}
-
-/// The translations of the modes by one cell along the two axes of
-/// the `lattice`: the image of every factor, the spin `s` of a site
-/// going to the spin `s` of its image.
-pub(crate) fn translations(lattice: &Lattice) -> (Vec<FactorId>, Vec<FactorId>) {
-    let along = |axis: usize| -> Vec<FactorId> {
-        let shift = lattice.shift(axis).expect("shift");
-        (0..lattice.sites())
-            .flat_map(|site| [2 * shift[site], 2 * shift[site] + 1])
-            .map(FactorId::new)
-            .collect()
-    };
-    (along(0), along(1))
-}
-
-/// The pairs `(up, down)` of the `sites` sites of a lattice model,
-/// the spin `s` of the site `i` being the mode `2 i + s`.
-pub(crate) fn pairs(sites: usize) -> Vec<(FactorId, FactorId)> {
-    (0..sites)
-        .map(|site| (FactorId::new(2 * site), FactorId::new(2 * site + 1)))
-        .collect()
-}
-
-/// The images of an involution on the eight states of three fermions
-/// for the eigenspace of the `parity`: the states `0` and `1`, `2`
-/// and `3` exchanged, the others fixed; the phase `-1` on the second
-/// pair and on the fixed states `5` and `7`.
-pub(crate) fn images(sector: &Sector, parity: Parity) -> ParityBasis {
-    ParityBasis::new(
-        parity,
-        vec![1, 0, 3, 2, 4, 5, 6, 7],
-        vec![
-            Complex::ONE,
-            Complex::ONE,
-            -Complex::ONE,
-            -Complex::ONE,
-            Complex::ONE,
-            -Complex::ONE,
-            Complex::ONE,
-            -Complex::ONE,
-        ],
-        sector,
-    )
-    .expect("images")
-}
-
-/// The time reversal of the `sector` of the fermions of a lattice
-/// model, every site one pair.
-pub(crate) fn reversal(model: &Model, sector: &Sector) -> TimeReversal {
-    let pairs = pairs(model.space.n_factors() / 2);
-    TimeReversal::new(&model.space, sector, &pairs, &[]).expect("time reversal")
 }
 
 /// The ion with one electron in a `d` shell over a full `p` core
@@ -435,23 +271,6 @@ pub(crate) fn ion() -> (Space, Expr, Transition) {
         valence_shell: ValenceShell::Complete,
     };
     (space, h, transition)
-}
-
-/// `ups` spin-up fermions, `downs` spin-down fermions and `spins`
-/// spins `1/2`, in this order: the bit of a slot is its position.
-pub(crate) fn mixed(ups: usize, downs: usize, spins: usize) -> Space {
-    let ups = (0..ups).map(|site| Factor::Fermion {
-        site,
-        orbital: 0,
-        spin: Spin::Up,
-    });
-    let downs = (0..downs).map(|site| Factor::Fermion {
-        site,
-        orbital: 0,
-        spin: Spin::Down,
-    });
-    let spins = (0..spins).map(|site| Factor::Spin { site, s2: 1 });
-    Space::new(ups.chain(downs).chain(spins).collect()).expect("Space::new")
 }
 
 /// The trapped model of the plan: a diagonal operator of order 30

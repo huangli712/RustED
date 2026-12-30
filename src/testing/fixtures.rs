@@ -23,14 +23,6 @@ pub(crate) fn along<'a>(table: &'a Table, path: &[&str]) -> &'a Value {
         .unwrap_or_else(|| panic!("no {} in the fixture", path.join(".")))
 }
 
-/// The table of the `value`.
-pub(crate) fn table(value: &Value) -> &Table {
-    match value {
-        Value::Table(found) => found,
-        other => panic!("a table, not {}", other.type_name()),
-    }
-}
-
 /// The items of the list `value`.
 pub(crate) fn list(value: &Value) -> &[Value] {
     match value {
@@ -53,14 +45,6 @@ pub(crate) fn number(value: &Value) -> f64 {
         Value::Float(found) => *found,
         Value::Integer(found) => *found as f64,
         other => panic!("a number, not {}", other.type_name()),
-    }
-}
-
-/// The text `value`.
-pub(crate) fn text(value: &Value) -> &str {
-    match value {
-        Value::String(found) => found,
-        other => panic!("a text, not {}", other.type_name()),
     }
 }
 

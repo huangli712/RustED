@@ -138,7 +138,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::realtime::spectrum::{floquet_error, folded};
-    use crate::testing::{fock_blocks, hubbard, whole};
+    use crate::testing::{fock_blocks, hubbard, whole_matrix};
 
     /// A single fermionic mode: its space.
     fn one_mode() -> Space {
@@ -361,7 +361,7 @@ mod tests {
         )
         .expect("floquet");
         let ohm = TAU / period;
-        let (levels, _) = eigh(&whole(&space, &h)).expect("eigh");
+        let (levels, _) = eigh(&whole_matrix(&h, &space)).expect("eigh");
         let mut expected: Vec<f64> = levels.iter().map(|e| folded(*e, ohm)).collect();
         expected.sort_by(f64::total_cmp);
         assert!(found.unitarity <= 1e-12, "{}", found.unitarity);
@@ -570,8 +570,8 @@ mod tests {
         let mut static_terms = hopping(Complex::from(t_s));
         static_terms.extend(interactions(u, mu));
         let (h0, p) = (
-            whole(&space, &Expr::from_terms(static_terms)),
-            whole(&space, &Expr::from_terms(forward(Complex::ONE))),
+            whole_matrix(&Expr::from_terms(static_terms), &space),
+            whole_matrix(&Expr::from_terms(forward(Complex::ONE)), &space),
         );
         let plus = p.adjoint().scaled(Complex::from(a));
         let minus = p.scaled(Complex::from(a));

@@ -97,6 +97,8 @@ pub(crate) fn leading(targets: &[(usize, DenseMat)], target: usize) -> Option<&D
 mod tests {
     use super::*;
 
+    use std::iter::empty;
+
     use fir::complex::Complex;
 
     use crate::operators::Elem;
@@ -161,7 +163,7 @@ mod tests {
         assert_eq!(forward.links.len(), 2);
         assert_eq!(blocks_of(&forward.links[0]), [2]);
         assert_eq!(blocks_of(&forward.links[1]), [1]);
-        let forward = Forward::of(&diag, std::iter::empty(), 0).expect("forward");
+        let forward = Forward::of(&diag, empty(), 0).expect("forward");
         assert!(forward.targets.is_empty());
         assert!(forward.links.is_empty());
     }

@@ -2,8 +2,9 @@
 // Project : RustED (风荷)
 // File    : src/testing/reference.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the explicit reference values of the unit tests: random matrices,
-//           quadrature rules, Lehmann sums and star baths
+// Purpose : the explicit reference computations of the unit tests: random
+//           matrices, quadrature rules, the Lehmann and the Kramers-Heisenberg
+//           sums and the time-ordered products, by dense matrices
 //
 
 use std::f64::consts::PI;
@@ -15,16 +16,18 @@ use fir::rng::{Rng, Xorshift64};
 use fir::linalg::{random_hermitian_matrix, slice_dotc};
 use fir::math::lorentzian;
 
-use crate::bath::ChainBath;
+use crate::dense::MatrixExt;
 use crate::greens::{LehmannOpts, SingleParticleGreen};
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::lineshape::Broadening;
-use crate::operators::{Elem, Expr, Term};
+use crate::operators::Expr;
 use crate::thermal::ThermalState;
+use crate::xray::{RixsOpts, SpectralCurve2D};
 
+use crate::dense::eigh;
 use crate::greens::lehmann_single;
-use crate::testing::operators::{applied, column};
-use crate::testing::states::eigen;
+use crate::lineshape::profile;
+use crate::testing::operators::{applied, column, eigen};
 
 /// A random Hermitian matrix with entries in the unit square, real
 /// when `real`.
@@ -150,37 +153,35 @@ pub(crate) fn lehmann(state: &ThermalState, n: usize) -> SingleParticleGreen {
     .expect("lehmann")
 }
 
-/// `coef` times the product of the number operators of `a` and `b`.
-pub(crate) fn pair(coef: f64, a: usize, b: usize) -> Expr {
-    Expr::from_terms(vec![Term::new(
-        Complex::from(coef),
-        vec![
-            Elem::Number(FactorId::new(a)),
-            Elem::Number(FactorId::new(b)),
-        ],
-    )])
-}
-
-/// The hybridization matrix `sum_k W_k / (z - eps_k)` of the `levels`.
-pub(crate) fn matrix_star(levels: &[(f64, DenseMat)], z: Complex) -> DenseMat {
-    let order = levels[0].1.nrows();
-    let mut out = DenseMat::zeros_shape(order, order);
-    for &(eps, ref weight) in levels {
-        let factor = Complex::ONE / (z - Complex::from(eps));
-        for a in 0..order {
-            for b in 0..order {
-                out.set(a, b, out.get(a, b) + weight.get(a, b) * factor);
+/// The dense eigenvalues of `h` on the whole `space` and, per
+/// eigenstate, the diagonal element of the time-ordered product
+/// `ops[0](times[0]) ... ops[k-1](times[k-1]) last` in the eigenbasis,
+/// `ops[0]` sitting at the latest time:
+/// `<m| ops[0](times[0]) ... last |m>`.
+pub(crate) fn ordered_diagonal(
+    space: &Space,
+    h: &Expr,
+    ops: &[&Expr],
+    times: &[f64],
+    last: &Expr,
+) -> (Vec<f64>, Vec<Complex>) {
+    let whole = Sector::new(space, &[]).expect("sector");
+    let dense = |op: &Expr| op.assemble(space, &whole, &whole, 0.0).expect("block");
+    let (evals, vectors) = eigh(&dense(h)).expect("eigh");
+    let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
+    let mut product = rotate(last);
+    for (op, &tau) in ops.iter().zip(times).rev() {
+        let mut evolved = rotate(op);
+        for i in 0..evals.len() {
+            for j in 0..evals.len() {
+                let phase = (tau * (evals[i] - evals[j])).exp();
+                evolved.set(i, j, evolved.get(i, j).scale(phase));
             }
         }
+        product = evolved.matmul(&product);
     }
-    out
-}
-
-/// The star bath `sum_a v_a^2 / (z - eps_a)`.
-pub(crate) fn star(poles: &[(f64, f64)], z: Complex) -> Complex {
-    poles.iter().fold(Complex::ZERO, |acc, &(eps, v)| {
-        acc + Complex::from(v * v) / (z - Complex::from(eps))
-    })
+    let diagonal = (0..evals.len()).map(|m| product.get(m, m)).collect();
+    (evals, diagonal)
 }
 
 /// A vector of the `dim` coordinates supported on the first
@@ -204,20 +205,6 @@ pub(crate) fn none(orbitals: usize, count: usize) -> Vec<DenseMat> {
     vec![DenseMat::zeros_shape(orbitals, orbitals); count]
 }
 
-/// Whether the `bath` reproduces the star `poles` at the `points`,
-/// up to `tolerence` times `1 + |Delta|`.
-pub(crate) fn reproduces(
-    bath: &ChainBath,
-    poles: &[(f64, f64)],
-    points: &[Complex],
-    tolerance: f64,
-) -> bool {
-    points.iter().all(|&z| {
-        let exact = star(poles, z);
-        (bath.delta(z).expect("delta") - exact).abs() <= tolerance * (1.0 + exact.abs())
-    })
-}
-
 /// The half width of the Lorentzian `broadening` of the options of a
 /// test.
 pub(crate) fn eta(broadening: Broadening) -> f64 {
@@ -225,4 +212,69 @@ pub(crate) fn eta(broadening: Broadening) -> f64 {
         panic!("the options of the test broaden Lorentzian")
     };
     eta
+}
+
+/// The Kramers-Heisenberg sum on dense matrices, independent of the
+/// blocks and of the transition tables: the eigenbases of the two
+/// sectors from the dense Hamiltonians, the absorption `d` between the
+/// Fock states of the sectors without and with one core hole and its
+/// adjoint back; the emission is the Hermitian conjugate of `d`. The
+/// populations are the Boltzmann ones at the inverse temperature `beta`
+/// over the states without a core hole.
+pub(crate) fn dense_rixs(
+    space: &Space,
+    h: &Expr,
+    d: &Expr,
+    ground: &Sector,
+    excited: &Sector,
+    beta: f64,
+    opts: &RixsOpts,
+) -> SpectralCurve2D {
+    let (hi, hh) = (
+        h.assemble(space, ground, ground, 0.0).expect("assemble"),
+        h.assemble(space, excited, excited, 0.0).expect("assemble"),
+    );
+    // the absorption lifts the states without a core hole into the
+    // ones with one, the emission brings them back
+    let absorb = d.assemble(space, ground, excited, 0.0).expect("assemble");
+    let emit = d
+        .dagger()
+        .assemble(space, excited, ground, 0.0)
+        .expect("assemble");
+    let (ei, vi) = eigh(&hi).expect("eigh");
+    let (eh, vh) = eigh(&hh).expect("eigh");
+    // in the eigenbases: `V_g^dag D_out V_h` and `V_h^dag D_in V_g`
+    let emit = vi.adjoint().matmul(&emit).matmul(&vh);
+    let absorb = vh.adjoint().matmul(&absorb).matmul(&vi);
+    let emin = ei.iter().copied().fold(f64::INFINITY, f64::min);
+    let weights: Vec<f64> = ei.iter().map(|e| (-beta * (e - emin)).exp()).collect();
+    let z: f64 = weights.iter().sum();
+    let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
+    for (i, &omega) in opts.omega_in.iter().enumerate() {
+        for (m, &w) in weights.iter().enumerate() {
+            for (f, &ef) in ei.iter().enumerate() {
+                let mut amplitude = Complex::ZERO;
+                for (n, &en) in eh.iter().enumerate() {
+                    let denominator = Complex::new(omega - opts.edge - en + ei[m], opts.gamma_h);
+                    amplitude += emit.get(f, n)
+                        * absorb.get(n, m)
+                        * denominator.conj()
+                        * (1.0 / denominator.abs_sqr());
+                }
+                let loss = ef - ei[m];
+                if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
+                    continue;
+                }
+                for (j, &ell) in opts.loss.iter().enumerate() {
+                    intensity[i][j] +=
+                        w / z * amplitude.abs_sqr() * profile(opts.broadening, ell - loss);
+                }
+            }
+        }
+    }
+    SpectralCurve2D {
+        omega_in: opts.omega_in.clone(),
+        loss: opts.loss.clone(),
+        intensity,
+    }
 }

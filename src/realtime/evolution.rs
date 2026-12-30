@@ -579,7 +579,9 @@ mod tests {
 
     use crate::realtime::history::history;
     use crate::symmetry::build_blocks;
-    use crate::testing::{fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, whole};
+    use crate::testing::{
+        fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, whole_matrix,
+    };
 
     /// A space of `n` fermionic modes.
     fn fermions(n: usize) -> Space {
@@ -1181,8 +1183,8 @@ mod tests {
         let h = Expr::new(Complex::ONE, vec![Elem::Number(boson)]);
         let b = Expr::new(Complex::ONE, vec![Elem::Annihilate(boson)]);
         let opts = OperatorEvolutionOpts::new(0.1, 0.0);
-        let matrix = whole(&space, &h);
-        let observable = whole(&space, &b);
+        let matrix = whole_matrix(&h, &space);
+        let observable = whole_matrix(&b, &space);
         let run = |modes: &[FactorId]| {
             let expressions = TrackSpec {
                 modes,
@@ -1658,8 +1660,8 @@ mod tests {
         .expect("evolution");
         (
             evo,
-            whole(&space, &h0),
-            whole(&space, &h1),
+            whole_matrix(&h0, &space),
+            whole_matrix(&h1, &space),
             annihilate(&space, mode),
         )
     }
@@ -1750,7 +1752,7 @@ mod tests {
             &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
-        let (e, v) = eigh(&whole(&space, &h)).expect("eigh");
+        let (e, v) = eigh(&whole_matrix(&h, &space)).expect("eigh");
         let emin = e.iter().copied().fold(f64::INFINITY, f64::min);
         let shifted: Vec<f64> = e.iter().map(|x| x - emin).collect();
         let z: f64 = shifted.iter().map(|x| (-beta * x).exp()).sum();
