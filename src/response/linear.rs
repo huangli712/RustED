@@ -395,7 +395,7 @@ mod tests {
                     "the mode {mode}"
                 );
                 let expected = lehmann
-                    .term_list(0, 0, &Default::default())
+                    .terms(0, 0, &Default::default())
                     .expect("terms")
                     .retarded(&omegas, eta)
                     .expect("retarded");

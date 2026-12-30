@@ -2,7 +2,8 @@
 // Project : RustED (风荷)
 // File    : src/spectral/grid.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : validation of frequency and inverse-temperature grids for spectral calculations
+// Purpose : the Matsubara axis and the validation of the frequency and
+//           inverse-temperature grids
 //
 
 use std::f64::consts::PI;
@@ -21,12 +22,13 @@ impl Matsubara {
     /// Keep the index range of the two-point transform for both statistics.
     const MAX_INDEX: i64 = 1 << 52;
 
+    /// The axis of the inverse temperature `beta`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an inverse temperature that is
+    /// not finite and positive.
     pub(crate) fn new(beta: f64) -> Result<Self, Error> {
-        if !beta.is_finite() || beta <= 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "Matsubara: beta must be finite and positive, got {beta}"
-            )));
-        }
+        check_beta("Matsubara", beta)?;
         Ok(Self { beta })
     }
 
@@ -62,13 +64,29 @@ impl Matsubara {
     }
 }
 
+/// Refuse an unusable inverse temperature of a transform: finite and
+/// positive, unlike the non-negative one of a static quantity.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidInput` for an inverse temperature that is not
+/// finite and positive.
+pub(crate) fn check_beta(caller: &str, beta: f64) -> Result<(), Error> {
+    if !beta.is_finite() || beta <= 0.0 {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: the inverse temperature must be finite and positive, got {beta}"
+        )));
+    }
+    Ok(())
+}
+
 /// Refuse unusable frequencies.
 ///
 /// # Errors
 ///
 /// Returns `Error::InvalidInput` for no frequency or one that is not
 /// finite.
-pub(crate) fn check_frequency(caller: &str, omega: &[f64]) -> Result<(), Error> {
+pub(crate) fn check_frequencies(caller: &str, omega: &[f64]) -> Result<(), Error> {
     if omega.is_empty() {
         return Err(Error::InvalidInput(format!(
             "{caller}: at least one frequency is needed"
@@ -87,13 +105,25 @@ pub(crate) fn check_finite_frequencies(caller: &str, omega: &[f64]) -> Result<()
     Ok(())
 }
 
-/// A retarded grid lies strictly above the real axis and may be empty.
-pub(crate) fn check_retarded_grid(caller: &str, omega: &[f64], eta: f64) -> Result<(), Error> {
+/// Refuse an unusable `eta`, the distance of a retarded grid from the
+/// real axis.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidInput` for an `eta` that is not finite and
+/// positive.
+pub(crate) fn check_eta(caller: &str, eta: f64) -> Result<(), Error> {
     if !eta.is_finite() || eta <= 0.0 {
         return Err(Error::InvalidInput(format!(
             "{caller}: eta must be finite and positive, got {eta}"
         )));
     }
+    Ok(())
+}
+
+/// A retarded grid lies strictly above the real axis and may be empty.
+pub(crate) fn check_retarded_grid(caller: &str, omega: &[f64], eta: f64) -> Result<(), Error> {
+    check_eta(caller, eta)?;
     check_finite_frequencies(caller, omega)
 }
 
@@ -122,6 +152,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn empty_axes_depend_on_the_observable() {
+        assert!(check_frequencies("test", &[]).is_err());
+        assert!(check_retarded_grid("test", &[], 0.1).is_ok());
+        assert!(check_retarded_grid("test", &[], 0.0).is_err());
+        assert!(check_betas("test", &[0.0]).is_ok());
+    }
+
+    #[test]
     fn the_matsubara_axis_preserves_statistics_and_checks_bounds() {
         for beta in [0.0, -1.0, f64::INFINITY, f64::NAN] {
             assert!(matches!(Matsubara::new(beta), Err(Error::InvalidInput(_))));
@@ -144,11 +182,37 @@ mod tests {
         assert!(matches!(hot.bosonic(1), Err(Error::InvalidInput(_))));
     }
 
+    /// The checks name the caller first and the offending value; a
+    /// static quantity takes `beta = 0`, a transform does not.
     #[test]
-    fn empty_axes_depend_on_the_observable() {
-        assert!(check_frequency("test", &[]).is_err());
-        assert!(check_retarded_grid("test", &[], 0.1).is_ok());
-        assert!(check_retarded_grid("test", &[], 0.0).is_err());
-        assert!(check_betas("test", &[0.0]).is_ok());
+    fn the_checks_name_the_caller_and_the_offending_value() {
+        let message = |found: Result<_, Error>| found.unwrap_err().to_string();
+        assert_eq!(
+            message(check_beta("caller", 0.0)),
+            "invalid input: caller: the inverse temperature must be finite and positive, got 0"
+        );
+        assert_eq!(
+            message(Matsubara::new(f64::NAN).map(|_| ())),
+            "invalid input: Matsubara: the inverse temperature must be finite and positive, got NaN"
+        );
+        assert_eq!(
+            message(check_eta("caller", -0.1)),
+            "invalid input: caller: eta must be finite and positive, got -0.1"
+        );
+        assert_eq!(
+            message(check_frequencies("caller", &[])),
+            "invalid input: caller: at least one frequency is needed"
+        );
+        assert_eq!(
+            message(check_frequencies("caller", &[0.0, f64::NAN])),
+            "invalid input: caller: the frequencies must be finite"
+        );
+        assert_eq!(
+            message(check_retarded_grid("caller", &[0.0], f64::INFINITY)),
+            "invalid input: caller: eta must be finite and positive, got inf"
+        );
+        assert!(check_beta("caller", f64::MIN_POSITIVE).is_ok());
+        assert!(check_beta("caller", -0.0).is_err());
+        assert!(check_betas("caller", &[0.0, -0.0]).is_ok());
     }
 }
