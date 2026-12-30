@@ -18,7 +18,6 @@ use crate::operators::{Elem, Expr, Term};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::assembly::to_dense;
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 
@@ -110,7 +109,7 @@ impl HighestWeightBlock {
                 let dense_of = |x: usize, y: usize| -> Result<DenseMat, Error> {
                     generator(modes, x, y)
                         .transitions(space, sector, sector, 0.0)
-                        .map(|table| to_dense(&table, d, d))
+                        .map(|table| table.to_dense(d, d))
                         .map_err(|found| match found {
                             Error::InvalidInput(what) => refuse(format!(
                                 "the sector {k} is not closed under the generators: {what}"

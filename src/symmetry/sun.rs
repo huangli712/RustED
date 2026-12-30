@@ -17,7 +17,6 @@ use crate::symmetry::highest::{HighestWeightBlock, SuNMember, SuNOrbital};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::assembly::to_dense;
 use crate::budget::{dense, ensure};
 use crate::symmetry::highest::{generator, modes_of, weight};
 
@@ -230,7 +229,7 @@ impl SuN {
         let sector = &self.blocks[block].from;
         generator(&self.modes, a, b)
             .transitions(&self.space, sector, sector, 0.0)
-            .map(|table| to_dense(&table, sector.len(), sector.len()))
+            .map(|table| table.to_dense(sector.len(), sector.len()))
     }
 }
 

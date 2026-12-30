@@ -17,6 +17,7 @@ use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 use crate::symmetry::coupling::{Multiplet, Object, Su2Member, Su2Unit};
 
 use crate::operators::{Elem, Expr, Term};
+
 use crate::symmetry::coupling::{
     class_by, class_of, couple, fuse, occupations, ordering_sign, prefixes, ranks, twice_sz_of,
 };

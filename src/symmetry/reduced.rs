@@ -803,8 +803,7 @@ mod tests {
                                 let found = clebsch_gordan(
                                     j1 as i64, m1 as i64, j2 as i64, m2 as i64, big as i64,
                                     m as i64,
-                                )
-                                .expect("a coefficient");
+                                );
                                 let expected = coupling.coefficient(big, m, m1, m2)
                                     * if ((j1 + j2 - big) / 2) % 2 == 0 {
                                         1.0

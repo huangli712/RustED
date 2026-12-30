@@ -6,6 +6,8 @@
 //           methods with the pipeline used to verify the table
 //
 
+use std::slice::from_ref;
+
 use crate::blocks::{BlockBasis, Parity};
 use crate::error::Error;
 use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
@@ -14,7 +16,6 @@ use crate::symmetry::{
     DihedralGroup, PartitionOpts, Su2, SuN, SymmetryMethod, SymmetrySpec, Translation,
     Translation2D, Z2,
 };
-use std::slice::from_ref;
 
 use crate::symmetry::resolve::{
     check_reversal, multiplets, resolved_by_involution, resolved_by_spin,
