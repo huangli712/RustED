@@ -1,9 +1,10 @@
 //
 // Project : RustED (风荷)
-// File    : src/blocks/image.rs
+// File    : src/blocks/parity.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the images of the states of a sector under an involutive symmetry,
-//           with their phases, and the columns of the parity projection
+// Purpose : an eigenspace of an involutive symmetry: the images of the
+//           states of a sector with their phases, and the columns of the
+//           parity projection
 //
 
 use std::sync::OnceLock;
@@ -46,7 +47,7 @@ impl Parity {
 /// column of every state is found in a table built the first time an
 /// action on the block asks for it and kept from then on; a clone does
 /// not copy it.
-pub(crate) struct ImageBasis {
+pub(crate) struct ParityBasis {
     /// The parity of the eigenspace.
     pub(crate) parity: Parity,
 
@@ -61,7 +62,7 @@ pub(crate) struct ImageBasis {
     column: OnceLock<Vec<u32>>,
 }
 
-impl ImageBasis {
+impl ParityBasis {
     /// The images and the phases of an involution on the `sector`, for
     /// the eigenspace of the `parity`.
     ///
@@ -76,11 +77,11 @@ impl ImageBasis {
         image: Vec<usize>,
         phase: Vec<Complex>,
         sector: &Sector,
-    ) -> Result<ImageBasis, Error> {
+    ) -> Result<ParityBasis, Error> {
         let dim = sector.len();
         if image.len() != dim || phase.len() != dim {
             return Err(Error::InvalidInput(format!(
-                "ImageBasis::new: {} images and {} phases for {dim} states",
+                "ParityBasis::new: {} images and {} phases for {dim} states",
                 image.len(),
                 phase.len()
             )));
@@ -88,29 +89,29 @@ impl ImageBasis {
         for (s, (&t, &sign)) in image.iter().zip(&phase).enumerate() {
             if t >= dim {
                 return Err(Error::InvalidInput(format!(
-                    "ImageBasis::new: the state {s} has the image {t}, outside the sector"
+                    "ParityBasis::new: the state {s} has the image {t}, outside the sector"
                 )));
             }
             if image[t] != s {
                 return Err(Error::InvalidInput(format!(
-                    "ImageBasis::new: the images do not form an involution, the state {s} maps onto {t}, which maps onto {}",
+                    "ParityBasis::new: the images do not form an involution, the state {s} maps onto {t}, which maps onto {}",
                     image[t]
                 )));
             }
             if sign.im != 0.0 || (sign.re != 1.0 && sign.re != -1.0) {
                 return Err(Error::InvalidInput(format!(
-                    "ImageBasis::new: the phase {sign} of the state {s} is not +1 or -1"
+                    "ParityBasis::new: the phase {sign} of the state {s} is not +1 or -1"
                 )));
             }
         }
         // the phases of a state and of its image multiply to one
         if (0..dim).any(|s| phase[s] * phase[image[s]] != Complex::ONE) {
             return Err(Error::InvalidInput(
-                "ImageBasis::new: the phases of a state and of its image are not compatible"
+                "ParityBasis::new: the phases of a state and of its image are not compatible"
                     .to_owned(),
             ));
         }
-        Ok(ImageBasis {
+        Ok(ParityBasis {
             parity,
             image,
             phase,
@@ -123,7 +124,7 @@ impl ImageBasis {
     /// state held is its own column, the states of a pair share the
     /// column of the one met first, the columns numbered by ascending
     /// representative as the transform of the projection numbers them.
-    pub(crate) fn columns(&self) -> &[u32] {
+    pub(crate) fn column_of(&self) -> &[u32] {
         self.column.get_or_init(|| {
             let mut column = vec![u32::MAX; self.image.len()];
             let mut next = 0u32;
@@ -213,16 +214,19 @@ impl ImageBasis {
 
     /// The dense transform of the projection on a sector of `rows`
     /// states.
-    pub(crate) fn transform(&self, rows: usize) -> DenseMat {
-        filled(rows, &columns(&self.image, &self.phase, self.parity.sign()))
+    pub(crate) fn to_dense(&self, rows: usize) -> DenseMat {
+        dense_of_columns(
+            rows,
+            &pairing_columns(&self.image, &self.phase, self.parity.sign()),
+        )
     }
 }
 
-impl Clone for ImageBasis {
+impl Clone for ParityBasis {
     /// The images and the phases are copied, the table of the columns
     /// is not: a clone builds it again when asked for.
-    fn clone(&self) -> ImageBasis {
-        ImageBasis {
+    fn clone(&self) -> ParityBasis {
+        ParityBasis {
             parity: self.parity,
             image: self.image.clone(),
             phase: self.phase.clone(),
@@ -231,7 +235,7 @@ impl Clone for ImageBasis {
     }
 }
 
-impl PartialEq for ImageBasis {
+impl PartialEq for ParityBasis {
     /// Two bases are equal when their parities, their images and their
     /// phases are.
     fn eq(&self, other: &Self) -> bool {
@@ -240,11 +244,15 @@ impl PartialEq for ImageBasis {
 }
 
 /// The columns of the projection onto the eigenspace of the sign
-/// `sign`: the fixed states whose phase has that sign, and the states
+/// `sign`, whatever the phases: the fixed states whose phase has that sign, and the states
 /// `(|s> + sign phase |t>) / sqrt 2` of the pairs `(s, t)` by
 /// ascending `s`. A fixed state is taken by the real part of its
 /// phase, as `Z2::dense_projection` always did.
-pub(crate) fn columns(image: &[usize], phase: &[Complex], sign: f64) -> Vec<Vec<(usize, Complex)>> {
+pub(crate) fn pairing_columns(
+    image: &[usize],
+    phase: &[Complex],
+    sign: f64,
+) -> Vec<Vec<(usize, Complex)>> {
     let mut columns: Vec<Vec<(usize, Complex)>> = Vec::new();
     let mut seen = vec![false; image.len()];
     for s in 0..image.len() {
@@ -271,7 +279,7 @@ pub(crate) fn columns(image: &[usize], phase: &[Complex], sign: f64) -> Vec<Vec<
 
 /// The matrix of `rows` rows whose columns are the `columns`, an
 /// entry `(row, value)` each.
-pub(crate) fn filled(rows: usize, columns: &[Vec<(usize, Complex)>]) -> DenseMat {
+pub(crate) fn dense_of_columns(rows: usize, columns: &[Vec<(usize, Complex)>]) -> DenseMat {
     let mut transform = DenseMat::zeros_shape(rows, columns.len());
     for (column, entries) in columns.iter().enumerate() {
         for &(row, value) in entries {
@@ -295,18 +303,19 @@ mod tests {
     fn bad_images_are_refused() {
         let all = Sector::new(&three(), &[]).expect("sector");
         let good = images(&all, Parity::Even);
-        let refused = |image: Vec<usize>, phase: Vec<Complex>, fragment: &str| match ImageBasis::new(
-            Parity::Even,
-            image,
-            phase,
-            &all,
-        ) {
-            Err(Error::InvalidInput(message)) => {
-                assert!(message.contains(fragment), "{message}")
-            }
-            Err(other) => panic!("{fragment}: {other:?}"),
-            Ok(_) => panic!("{fragment}: the images are accepted"),
-        };
+        let refused =
+            |image: Vec<usize>, phase: Vec<Complex>, fragment: &str| match ParityBasis::new(
+                Parity::Even,
+                image,
+                phase,
+                &all,
+            ) {
+                Err(Error::InvalidInput(message)) => {
+                    assert!(message.contains(fragment), "{message}")
+                }
+                Err(other) => panic!("{fragment}: {other:?}"),
+                Ok(_) => panic!("{fragment}: the images are accepted"),
+            };
         refused(
             vec![2, 0, 1, 3, 4, 5, 6, 7],
             good.phase.clone(),

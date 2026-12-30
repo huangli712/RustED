@@ -276,7 +276,7 @@ impl OrbitBasis2D {
 
     /// The dense transform of the projection on a sector of `rows`
     /// states: a row per state of the sector, a column per orbit held.
-    pub(crate) fn transform(&self, rows: usize) -> DenseMat {
+    pub(crate) fn to_dense(&self, rows: usize) -> DenseMat {
         let mut transform = DenseMat::zeros_shape(rows, self.orbits.len());
         for (column, orbit) in self.orbits.iter().enumerate() {
             for (r, &(position, _)) in orbit.path.iter().enumerate() {

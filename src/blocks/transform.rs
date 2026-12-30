@@ -14,10 +14,9 @@ use fir::linalg::DenseMat;
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of, map_items};
 
-use crate::blocks::{BlockBasis, ImageBasis};
+use crate::blocks::{BlockBasis, ParityBasis};
 use crate::blocks::{OrbitBasis, OrbitBasis2D, OrbitTables, ProjectionRepr};
 use crate::error::Error;
-use crate::hilbert::{Sector, State};
 
 use crate::budget::DENSE_BUDGET;
 
@@ -43,7 +42,7 @@ pub(crate) enum Transform<'a> {
     Fock(usize),
     Orbits(&'a OrbitBasis, usize),
     Orbits2(&'a OrbitBasis2D, usize),
-    Images(&'a ImageBasis),
+    Images(&'a ParityBasis),
     Dense(&'a DenseMat),
 }
 
@@ -103,9 +102,10 @@ impl Transform<'_> {
     }
 
     /// Memory of the lookup tables of a structured transform, in bytes,
-    /// built by this call and kept by the block; nothing for a dense
-    /// transform or a Fock block.
-    pub(crate) fn lookup_bytes(&self) -> usize {
+    /// once this call has built them and the block keeps them, the
+    /// actual capacity of its allocations; nothing for a dense transform
+    /// or a Fock block, and nothing estimated.
+    pub(crate) fn built_lookup_bytes(&self) -> usize {
         match self {
             Transform::Fock(_) | Transform::Dense(_) => 0,
             Transform::Orbits(basis, rows) => basis.tables(*rows).bytes(),
@@ -126,7 +126,7 @@ impl Transform<'_> {
             Transform::Fock(_) | Transform::Dense(_) => None,
             Transform::Orbits(basis, rows) => Some(held(&basis.tables(*rows).orbit_of)),
             Transform::Orbits2(basis, rows) => Some(held(&basis.tables(*rows).orbit_of)),
-            Transform::Images(basis) => Some(held(basis.columns())),
+            Transform::Images(basis) => Some(held(basis.column_of())),
         }
     }
 
@@ -162,9 +162,10 @@ impl Transform<'_> {
                 })
             }
             Transform::Images(basis) => {
-                let columns = basis.columns();
+                let column_of = basis.column_of();
                 scatter(total, PARALLEL_ROWS, x, |s| {
-                    (columns[s] != u32::MAX).then(|| (columns[s] as usize, basis.coefficient(s)))
+                    (column_of[s] != u32::MAX)
+                        .then(|| (column_of[s] as usize, basis.coefficient(s)))
                 })
             }
             Transform::Dense(transform) => gather(total, total, PARALLEL_ROWS, |r| {
@@ -260,14 +261,14 @@ impl Debug for Transform<'_> {
 impl BlockBasis {
     /// Borrow the transform without generating a dense matrix. Standalone
     /// transforms use the default budget for the lazy lookup tables.
-    fn transform(&self) -> Result<Transform<'_>, Error> {
+    pub(super) fn view(&self) -> Result<Transform<'_>, Error> {
         let rows = self.sector().len();
         let BlockBasis::Projected(projection) = self else {
             check_block(self, "BlockBasis")?;
             return Ok(Transform::Fock(rows));
         };
         ensure(
-            projection.lookup_bytes().unwrap_or(usize::MAX),
+            projection.lookup_estimate().unwrap_or(usize::MAX),
             DENSE_BUDGET,
         )?;
         Ok(match projection.kind() {
@@ -285,127 +286,12 @@ impl BlockBasis {
 
     /// Lift a block vector to the states of its sector, `T x`.
     pub(crate) fn lift(&self, x: &[Complex]) -> Result<Vec<Complex>, Error> {
-        self.transform()?.lift(x)
+        self.view()?.lift(x)
     }
 
     /// Restrict a sector vector to the block, `T^dag z`.
     pub(crate) fn restrict(&self, z: &[Complex]) -> Result<Vec<Complex>, Error> {
-        self.transform()?.restrict(z)
-    }
-}
-
-/// Nonzero entries of the transform, accessible by column or by Fock
-/// state without constructing the dense form of a symmetry projection.
-/// Only an involution needs a separate list of column representatives.
-pub(crate) struct BlockColumns<'a> {
-    sector: &'a Sector,
-    transform: Transform<'a>,
-    representatives: Vec<usize>,
-}
-
-impl<'a> BlockColumns<'a> {
-    /// Lookup tables and, for an involution, the reverse column index.
-    pub(crate) fn bytes(block: &BlockBasis) -> Option<usize> {
-        let BlockBasis::Projected(projection) = block else {
-            return Some(0);
-        };
-        let lookups = projection.lookup_bytes()?;
-        if matches!(projection.kind(), ProjectionRepr::Images(_)) {
-            lookups.checked_add(block.len().checked_mul(size_of::<usize>())?)
-        } else {
-            Some(lookups)
-        }
-    }
-
-    pub(crate) fn new(block: &'a BlockBasis) -> Result<Self, Error> {
-        let transform = block.transform()?;
-        let representatives = match &transform {
-            Transform::Images(basis) => {
-                let mut representatives = Vec::with_capacity(basis.dimension());
-                representatives.extend((0..basis.image.len()).filter(|&s| basis.represents(s)));
-                representatives
-            }
-            _ => Vec::new(),
-        };
-        Ok(Self {
-            sector: block.sector(),
-            transform,
-            representatives,
-        })
-    }
-
-    /// Visit the support of a basis vector, in the order of the transform.
-    pub(crate) fn column(&self, col: usize, mut visit: impl FnMut(State, Complex)) {
-        let mut emit = |row, z| visit(self.sector.state(row), z);
-        match &self.transform {
-            Transform::Fock(_) => emit(col, Complex::ONE),
-            Transform::Dense(matrix) => {
-                for row in 0..matrix.nrows() {
-                    let z = matrix.get(row, col);
-                    if z != Complex::ZERO {
-                        emit(row, z);
-                    }
-                }
-            }
-            Transform::Orbits(basis, rows) => {
-                let tables = basis.tables(*rows);
-                for &row in &tables.members[col] {
-                    emit(row as usize, orbit_coefficient(basis, tables, row as usize));
-                }
-            }
-            Transform::Orbits2(basis, rows) => {
-                let tables = basis.tables(*rows);
-                for &row in &tables.members[col] {
-                    emit(row as usize, tables.coefficient[row as usize]);
-                }
-            }
-            Transform::Images(basis) => {
-                let row = self.representatives[col];
-                emit(row, basis.coefficient(row));
-                let image = basis.image[row];
-                if image != row {
-                    emit(image, basis.coefficient(image));
-                }
-            }
-        }
-    }
-
-    /// A Fock state belongs to at most one column of a structured block.
-    pub(crate) fn row(&self, state: State, mut visit: impl FnMut(usize, Complex)) {
-        let Some(row) = self.sector.position(state) else {
-            return;
-        };
-        match &self.transform {
-            Transform::Fock(_) => visit(row, Complex::ONE),
-            Transform::Dense(matrix) => {
-                for col in 0..matrix.ncols() {
-                    let z = matrix.get(row, col);
-                    if z != Complex::ZERO {
-                        visit(col, z);
-                    }
-                }
-            }
-            Transform::Orbits(basis, rows) => {
-                let tables = basis.tables(*rows);
-                let col = tables.orbit_of[row];
-                if col != u32::MAX {
-                    visit(col as usize, orbit_coefficient(basis, tables, row));
-                }
-            }
-            Transform::Orbits2(basis, rows) => {
-                let tables = basis.tables(*rows);
-                let col = tables.orbit_of[row];
-                if col != u32::MAX {
-                    visit(col as usize, tables.coefficient[row]);
-                }
-            }
-            Transform::Images(basis) => {
-                let col = basis.columns()[row];
-                if col != u32::MAX {
-                    visit(col as usize, basis.coefficient(row));
-                }
-            }
-        }
+        self.view()?.restrict(z)
     }
 }
 
@@ -529,7 +415,7 @@ fn restrict_transformed(
 /// representatives of a slice of states fill a slice of columns: the
 /// slices are treated together among the threads when the states are
 /// `min_rows` at least.
-fn restrict_images(basis: &ImageBasis, min_rows: usize, z: &[Complex]) -> Vec<Complex> {
+fn restrict_images(basis: &ParityBasis, min_rows: usize, z: &[Complex]) -> Vec<Complex> {
     let total = basis.image.len();
     let value = |s: usize| {
         let t = basis.image[s];

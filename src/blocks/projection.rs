@@ -15,7 +15,7 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::blocks::{ImageBasis, OrbitBasis, OrbitBasis2D};
+use crate::blocks::{OrbitBasis, OrbitBasis2D, ParityBasis};
 use crate::error::Error;
 use crate::hilbert::{Sector, State};
 
@@ -37,7 +37,7 @@ pub(crate) enum ProjectionRepr {
     Orbits2(Box<OrbitBasis2D>),
 
     /// The images of an involution with their phases.
-    Images(Box<ImageBasis>),
+    Images(Box<ParityBasis>),
 
     /// Nothing: the irreducible representation the projection is of
     /// holds no state of the sector. The projection has no column and no
@@ -47,7 +47,7 @@ pub(crate) enum ProjectionRepr {
 
 impl ProjectionRepr {
     /// The number of columns held, zero for `Empty`.
-    fn columns(&self) -> usize {
+    fn ncolumns(&self) -> usize {
         match self {
             ProjectionRepr::Dense(matrix) => matrix.ncols(),
             ProjectionRepr::Orbits(basis) => basis.orbits.len(),
@@ -132,7 +132,7 @@ impl Projection {
     /// structured one, its dense form generated when asked for; a `kind`
     /// without a column gives the empty projection.
     pub(crate) fn structured(from: Sector, kind: ProjectionRepr) -> Projection {
-        let kind = if kind.columns() == 0 {
+        let kind = if kind.ncolumns() == 0 {
             ProjectionRepr::Empty
         } else {
             kind
@@ -154,10 +154,11 @@ impl Projection {
         &self.kind
     }
 
-    /// Bytes charged for the lookup tables before they are built. The
-    /// dense transform is borrowed, and the marks used to check an
-    /// operator on a structured block are charged by its caller.
-    pub(crate) fn lookup_bytes(&self) -> Option<usize> {
+    /// An estimate of the bytes the lookup tables take, charged before
+    /// they are built: nothing is built here. The dense transform is
+    /// borrowed, and the marks used to check an operator on a
+    /// structured block are charged by its caller.
+    pub(crate) fn lookup_estimate(&self) -> Option<usize> {
         let rows = self.from().len();
         let (per_row, orbits) = match self.kind() {
             ProjectionRepr::Orbits(basis) => {
@@ -236,7 +237,7 @@ impl Projection {
 
     /// Dimension of the projected subspace, zero for an empty projection.
     pub fn len(&self) -> usize {
-        self.kind.columns()
+        self.kind.ncolumns()
     }
 
     /// Whether the projected subspace is empty.
@@ -276,9 +277,9 @@ impl Projection {
         ensure(dense(rows, self.len(), 1), DENSE_BUDGET)?;
         Ok(match &self.kind {
             ProjectionRepr::Dense(matrix) => matrix.clone(),
-            ProjectionRepr::Orbits(basis) => basis.transform(rows),
-            ProjectionRepr::Orbits2(basis) => basis.transform(rows),
-            ProjectionRepr::Images(basis) => basis.transform(rows),
+            ProjectionRepr::Orbits(basis) => basis.to_dense(rows),
+            ProjectionRepr::Orbits2(basis) => basis.to_dense(rows),
+            ProjectionRepr::Images(basis) => basis.to_dense(rows),
             ProjectionRepr::Empty => return Err(without_column("into_dense")),
         })
     }
@@ -379,7 +380,7 @@ mod tests {
             momentum,
             vec![Orbit {
                 path: (0..3).map(|p| (p, Complex::ONE)).collect(),
-                stabilizer: 1.0,
+                sign: 1.0,
             }],
             sector,
         )
@@ -397,7 +398,7 @@ mod tests {
         let all = Sector::new(&three(), &[]).expect("sector");
         for parity in [Parity::Even, Parity::Odd] {
             let basis = images(&all, parity);
-            let dense = Projection::new(all.clone(), basis.transform(all.len())).expect("dense");
+            let dense = Projection::new(all.clone(), basis.to_dense(all.len())).expect("dense");
             let structured =
                 Projection::structured(all.clone(), ProjectionRepr::Images(Box::new(basis)));
             let same = Projection::structured(
@@ -434,7 +435,7 @@ mod tests {
         }
         let one = Sector::new(&three(), &[Charge::NFermion(1)]).expect("sector");
         let basis = particle(&one, 3, 1);
-        let dense = Projection::new(one.clone(), basis.transform(one.len())).expect("dense");
+        let dense = Projection::new(one.clone(), basis.to_dense(one.len())).expect("dense");
         let structured = Projection::structured(
             one.clone(),
             ProjectionRepr::Orbits(Box::new(particle(&one, 3, 1))),
@@ -490,8 +491,8 @@ mod tests {
         let dim = sector.len();
         assert_eq!(dim, 48_620);
         let image: Vec<usize> = (0..dim).map(|s| s ^ 1).collect();
-        let basis =
-            ImageBasis::new(Parity::Even, image, vec![Complex::ONE; dim], &sector).expect("images");
+        let basis = ParityBasis::new(Parity::Even, image, vec![Complex::ONE; dim], &sector)
+            .expect("images");
         let projection = Projection::structured(sector, ProjectionRepr::Images(Box::new(basis)));
         let need = dense(dim, projection.len(), 1);
         assert!(need > DENSE_BUDGET);
@@ -538,7 +539,7 @@ mod tests {
         assert_eq!(one.len(), 1);
         // the single fixed state is of the even eigenspace: the odd one
         // is empty
-        let odd = ImageBasis::new(Parity::Odd, vec![0], vec![Complex::ONE], &one).expect("images");
+        let odd = ParityBasis::new(Parity::Odd, vec![0], vec![Complex::ONE], &one).expect("images");
         assert_eq!(odd.dimension(), 0);
         let empty = Projection::structured(one.clone(), ProjectionRepr::Images(Box::new(odd)));
         assert!(matches!(empty.kind, ProjectionRepr::Empty));

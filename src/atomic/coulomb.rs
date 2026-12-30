@@ -27,7 +27,7 @@ type Integrals<'a> = Option<(&'a [f64], &'a [f64])>;
 /// `U_{ijkl} = <ij| V |kl>`, row-major in `(i, j, k, l)`: two electrons
 /// in the spin orbitals `i` and `j`, scattered into `k` and `l`, its
 /// `order^4` elements finite. Built by `new`, `from_slater` or
-/// `kanamori`; the expression of the interaction is `coulomb_expr`.
+/// `kanamori`; the expression of the interaction is `Expr::from_coulomb`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CoulombTensor {
     /// The number of spin orbitals.
@@ -331,13 +331,12 @@ mod tests {
 
     use super::super::slater::{ShellPair, SlaterShell, SlaterShells};
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
-    use crate::models::KanamoriParams;
+    use crate::models::Kanamori;
     use crate::operators::Expr;
 
     use crate::assembly::to_dense;
     use crate::dense::eigh;
     use crate::models::kanamori_cluster;
-    use crate::operators::coulomb_expr;
 
     /// The space of the `order` spin orbitals `2 a + s` of one site and
     /// the orbitals `a`, and their ids.
@@ -389,9 +388,9 @@ mod tests {
     #[test]
     fn the_kanamori_tensor_reproduces_the_feynman_form() {
         let (u, up, j) = (4.0, 3.0, 0.5);
-        let cluster = kanamori_cluster(&KanamoriParams::uniform(3, u, up, j)).expect("cluster");
+        let cluster = kanamori_cluster(&Kanamori::uniform(3, u, up, j)).expect("cluster");
         let tensor = CoulombTensor::kanamori(3, u, up, j).expect("tensor");
-        let expr = coulomb_expr(
+        let expr = Expr::from_coulomb(
             &cluster.space,
             &tensor,
             &(0..6).map(FactorId::new).collect::<Vec<_>>(),
@@ -424,7 +423,7 @@ mod tests {
         let (u, up, j) = (4.0, 3.2, 0.5);
         let (space, ids) = shell_space(6);
         let tensor = CoulombTensor::kanamori(3, u, up, j).expect("tensor");
-        let expr = coulomb_expr(&space, &tensor, &ids).expect("expression");
+        let expr = Expr::from_coulomb(&space, &tensor, &ids).expect("expression");
         let found = levels(&particle_eigenvalues(&expr, &space, 2));
         let expected = [(up - j, 9), (u - j, 2), (up + j, 3), (u + 2.0 * j, 1)];
         assert_eq!(found.len(), expected.len());
@@ -450,7 +449,7 @@ mod tests {
         };
         let tensor = CoulombTensor::from_slater(&shells).expect("tensor");
         let (space, ids) = shell_space(10);
-        let expr = coulomb_expr(&space, &tensor, &ids).expect("expression");
+        let expr = Expr::from_coulomb(&space, &tensor, &ids).expect("expression");
         let found = levels(&particle_eigenvalues(&expr, &space, 2));
         let term = |a: f64, b: f64| f0 + a * f2 / 49.0 + b * f4 / 441.0;
         let expected = [
@@ -623,14 +622,22 @@ mod tests {
         );
     }
 
-    /// `coulomb_expr` refuses a wrong number of orbitals, an orbital
-    /// outside the space and a bosonic orbital.
+    /// `Expr::from_coulomb` refuses a wrong number of orbitals, an
+    /// orbital outside the space, a bosonic orbital and an orbital named
+    /// twice.
     #[test]
     fn bad_orbitals_are_refused() {
         let (space, ids) = shell_space(4);
         let tensor = CoulombTensor::kanamori(2, 1.0, 1.0, 0.0).expect("tensor");
-        assert!(coulomb_expr(&space, &tensor, &ids[..3]).is_err());
-        assert!(coulomb_expr(&space, &tensor, &[FactorId::new(9); 4]).is_err());
+        assert!(Expr::from_coulomb(&space, &tensor, &ids[..3]).is_err());
+        assert!(Expr::from_coulomb(&space, &tensor, &[FactorId::new(9); 4]).is_err());
+        let twice = [ids[0], ids[1], ids[0], ids[2]];
+        assert_eq!(
+            Expr::from_coulomb(&space, &tensor, &twice)
+                .expect_err("an orbital named twice")
+                .to_string(),
+            "invalid input: Expr::from_coulomb: the factor FactorId(0) is named twice"
+        );
     }
 
     /// The exchange between a shell `l` and an `s` shell is the same for

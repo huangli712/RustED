@@ -28,7 +28,7 @@ pub(crate) struct Orbit {
     pub(crate) path: Vec<(usize, Complex)>,
 
     /// The sign of the stabilizer, `T^p |s> = sign |s>`.
-    pub(crate) stabilizer: f64,
+    pub(crate) sign: f64,
 }
 
 /// The positions of the sector the orbits of the `paths` cover, in their
@@ -92,16 +92,16 @@ impl OrbitBasis {
                     "OrbitBasis::new: the orbit {a} has the period {period}, which does not divide the order {order}"
                 )));
             }
-            if orbit.stabilizer != 1.0 && orbit.stabilizer != -1.0 {
+            if orbit.sign != 1.0 && orbit.sign != -1.0 {
                 return Err(Error::InvalidInput(format!(
                     "OrbitBasis::new: the stabilizer sign {} of the orbit {a} is not +1 or -1",
-                    orbit.stabilizer
+                    orbit.sign
                 )));
             }
             if !Self::holds(orbit, order, momentum) {
                 return Err(Error::InvalidInput(format!(
                     "OrbitBasis::new: the momentum {momentum} does not hold the orbit {a} of the period {period} and the stabilizer sign {}",
-                    orbit.stabilizer
+                    orbit.sign
                 )));
             }
             for &(position, amplitude) in &orbit.path {
@@ -176,7 +176,7 @@ impl OrbitBasis {
 
     /// The dense transform of the projection on a sector of `rows`
     /// states.
-    pub(crate) fn transform(&self, rows: usize) -> DenseMat {
+    pub(crate) fn to_dense(&self, rows: usize) -> DenseMat {
         let mut transform = DenseMat::zeros_shape(rows, self.orbits.len());
         for (column, orbit) in self.orbits.iter().enumerate() {
             let norm = 1.0 / (orbit.path.len() as f64).sqrt();
@@ -193,7 +193,7 @@ impl OrbitBasis {
     /// `order` for the sign `-1`.
     pub(crate) fn holds(orbit: &Orbit, order: usize, momentum: usize) -> bool {
         let rest = (2 * momentum as u128 * orbit.path.len() as u128) % (2 * order as u128);
-        if orbit.stabilizer < 0.0 {
+        if orbit.sign < 0.0 {
             rest == order as u128
         } else {
             rest == 0

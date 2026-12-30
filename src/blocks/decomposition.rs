@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use fir::complex::Complex;
 
-use crate::blocks::{BlockBasis, BlockColumns, ProjectionRepr};
+use crate::blocks::{BlockBasis, BlockEntries, ProjectionRepr};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 
@@ -131,8 +131,8 @@ impl<'a> BlockDecomposition<'a> {
 /// overlapping supports. An orbit or parity column has few members even
 /// when the sector has millions of states.
 fn orthogonal(left: &BlockBasis, right: &BlockBasis, same: bool) -> Result<bool, Error> {
-    let lhs = BlockColumns::new(left)?;
-    let rhs = BlockColumns::new(right)?;
+    let lhs = BlockEntries::new(left)?;
+    let rhs = BlockEntries::new(right)?;
     let mut overlaps = BTreeMap::new();
     for col in 0..right.len() {
         overlaps.clear();

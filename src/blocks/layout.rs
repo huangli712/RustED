@@ -94,7 +94,7 @@ impl BlockLayout {
     /// The block `(p, q)` of the matrix `a` on the union between the
     /// parents of the blocks `p` and `q`: the blocks themselves when
     /// they are Fock blocks.
-    pub(crate) fn block(&self, a: &DenseMat, p: usize, q: usize) -> DenseMat {
+    pub(crate) fn parent_block(&self, a: &DenseMat, p: usize, q: usize) -> DenseMat {
         let mut out = DenseMat::zeros_shape(self.parents[p].len(), self.parents[q].len());
         for (i, &row) in self.parents[p].iter().enumerate() {
             for (j, &col) in self.parents[q].iter().enumerate() {
@@ -104,7 +104,9 @@ impl BlockLayout {
         out
     }
 
-    /// The matrix on the union of the diagonal blocks.
+    /// The matrix on the union of the diagonal blocks of a Fock layout,
+    /// whose blocks are their parent sectors: every block of `blocks`
+    /// is set at the rows and the columns of its sector.
     pub(crate) fn embed(&self, blocks: &[DenseMat]) -> DenseMat {
         let mut out = DenseMat::zeros(self.dim());
         for (rows, block) in self.parents.iter().zip(blocks) {
@@ -121,7 +123,7 @@ impl BlockLayout {
     pub(crate) fn is_block_diagonal(&self, a: &DenseMat) -> bool {
         (0..self.len()).all(|p| {
             (0..self.len()).filter(|q| *q != p).all(|q| {
-                self.block(a, p, q)
+                self.parent_block(a, p, q)
                     .as_slice()
                     .iter()
                     .all(|z| *z == Complex::ZERO)
@@ -135,7 +137,7 @@ impl BlockLayout {
             .flat_map(|p| {
                 (0..self.len()).filter_map(move |q| {
                     let zero = self
-                        .block(a, p, q)
+                        .parent_block(a, p, q)
                         .as_slice()
                         .iter()
                         .all(|z| *z == Complex::ZERO);
