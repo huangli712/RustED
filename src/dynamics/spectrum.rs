@@ -37,7 +37,7 @@ pub struct DynamicalSpectrum {
 }
 
 impl DynamicalSpectrum {
-    /// Reject overflow of a spectral mean, including the equal-time weight.
+    /// Refuse overflow of a spectral mean, including the equal-time weight.
     pub(super) fn checked_means(self, caller: &str) -> Result<Self, Error> {
         if self.value.iter().flatten().any(|x| !x.is_finite())
             || self

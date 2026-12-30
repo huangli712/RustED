@@ -23,7 +23,7 @@ use crate::operators::Expr;
 
 use crate::budget::EIGH_COPIES;
 
-use crate::budget::dense;
+use crate::budget::dense_bytes;
 use crate::dynamics::fraction::continued;
 use crate::krylov::{check_krylov, peak_within, tridiagonalize};
 use crate::spectral::check_frequencies;
@@ -181,7 +181,7 @@ fn spectrum(
         call.budget,
         call.limits.peak,
         &[(krylov, dim)],
-        dense(krylov, krylov, EIGH_COPIES + 1),
+        dense_bytes(krylov, krylov, EIGH_COPIES + 1),
         target.hamiltonian.lifted_bytes().unwrap_or(0),
     )?;
     let matvec = |x: &[Complex]| target.hamiltonian.apply(x);

@@ -412,7 +412,7 @@ mod tests {
 
     use fir::math::linspace;
 
-    use crate::testing::matrices_agree;
+    use crate::testing::matrix_lists_close;
 
     /// The hybridization matrix `sum_k W_k / (z - eps_k)` of the `levels`.
     fn matrix_star(levels: &[(f64, DenseMat)], z: Complex) -> DenseMat {
@@ -473,7 +473,7 @@ mod tests {
     /// level without weight left out, the couplings of every level with
     /// `B B^dag = W` and a fermion per eigenvalue that is not zero. A
     /// weight that is not Hermitian or not positive semidefinite, an
-    /// energy that is not a number and no level are rejected.
+    /// energy that is not a number and no level are refused.
     #[test]
     fn a_matrix_star_bath_given_directly_is_its_levels() {
         let (cos, sin) = (0.6f64.sqrt(), 0.8f64.sqrt());
@@ -493,7 +493,7 @@ mod tests {
         let mut merged = levels[0].1.clone();
         merged.set(1, 1, merged.get(1, 1) + Complex::from(0.125));
         let exact = [merged, levels[1].1.clone(), levels[2].1.clone()];
-        assert!(matrices_agree(&bath.weights, &exact, 1e-15));
+        assert!(matrix_lists_close(&bath.weights, &exact, 1e-15));
         for z in [Complex::new(0.0, PI), Complex::new(0.3, 0.7)] {
             let found = bath.delta(z);
             let exact = matrix_star(
@@ -504,7 +504,7 @@ mod tests {
                 ],
                 z,
             );
-            assert!(matrices_agree(&[found], &[exact], 1e-14), "{z:?}");
+            assert!(matrix_lists_close(&[found], &[exact], 1e-14), "{z:?}");
         }
         let couplings = bath.couplings().expect("couplings");
         assert_eq!(
@@ -513,7 +513,7 @@ mod tests {
         );
         for (b, weight) in couplings.iter().zip(&exact) {
             let product = b.matmul(&b.adjoint());
-            assert!(matrices_agree(&[product], from_ref(weight), 1e-14));
+            assert!(matrix_lists_close(&[product], from_ref(weight), 1e-14));
         }
         let not_hermitian = DenseMat::from_vec(
             2,
@@ -580,7 +580,7 @@ mod tests {
         }
         let exact: Vec<DenseMat> = levels.iter().map(|(_, weight)| weight.clone()).collect();
         assert!(
-            matrices_agree(&bath.weights, &exact, 1e-9),
+            matrix_lists_close(&bath.weights, &exact, 1e-9),
             "{:?} vs {exact:?}",
             bath.weights
         );
@@ -592,7 +592,7 @@ mod tests {
         for z in held_out {
             let exact = matrix_star(&levels, z);
             let found = bath.delta(z);
-            assert!(matrices_agree(&[found], &[exact], 1e-9), "{z:?}");
+            assert!(matrix_lists_close(&[found], &[exact], 1e-9), "{z:?}");
         }
     }
 
@@ -642,7 +642,7 @@ mod tests {
         }
         let exact: Vec<DenseMat> = levels.iter().map(|(_, weight)| weight.clone()).collect();
         assert!(
-            matrices_agree(&bath.weights, &exact, 1e-9),
+            matrix_lists_close(&bath.weights, &exact, 1e-9),
             "{:?} vs {exact:?}",
             bath.weights
         );

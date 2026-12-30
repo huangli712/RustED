@@ -407,7 +407,7 @@ mod tests {
             (&odd, &odd),
             (&omega, eta(opts.broadening)),
         );
-        agree_complex(&found.value[0], &expected, 1e-10, "the cross spectrum");
+        assert_complexes_close(&found.value[0], &expected, 1e-10, "the cross spectrum");
         assert!(expected.iter().any(|x| x.abs() > 0.1));
         let states = ground_states(h, space, &even);
         let state = &states[0].1;
@@ -439,7 +439,7 @@ mod tests {
             (&even, &even),
             (&omega, eta(opts.broadening)),
         );
-        agree_complex(
+        assert_complexes_close(
             &found.value[0],
             &expected,
             1e-10,
@@ -663,7 +663,7 @@ mod tests {
             let found =
                 dynamics_zero(h, space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
             let spectrum: Vec<f64> = found.value[0].iter().map(|x| x.re).collect();
-            agree_real(&spectrum, at, 1e-10, "the spectrum at the lines");
+            assert_reals_close(&spectrum, at, 1e-10, "the spectrum at the lines");
             assert!(found.value[0].iter().all(|x| x.im == 0.0));
             assert!(
                 (found.integrated_weight[0].mean - norm).abs() <= 1e-10,

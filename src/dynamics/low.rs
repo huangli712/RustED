@@ -243,7 +243,7 @@ mod tests {
     /// the cutoff `0` every one of the sixteen states is kept and the
     /// function is the thermal average over them to `1e-10`.
     #[test]
-    fn the_low_states() {
+    fn where_three_states_carry_the_weight_dynamics_low_is_dynamics_zero_within_1e_8() {
         // the chain of ten sites: 252 states, more than the limit of the
         // states kept, so the rule of the weight decides
         let model = chain(10, 0.0, false);
@@ -269,7 +269,7 @@ mod tests {
             &low_of(&opts),
         )
         .expect("dynamics_low");
-        agree_complex(
+        assert_complexes_close(
             &low.value[0],
             &zero.value[0],
             1e-8,
@@ -300,7 +300,7 @@ mod tests {
             &low_of(&opts),
         )
         .expect("dynamics_low");
-        agree_complex(
+        assert_complexes_close(
             &low.value[0],
             &zero.value[0],
             1e-8,
@@ -325,7 +325,7 @@ mod tests {
         };
         let low = dynamics_low(&h, &space, &blocks, &[2.0], &a, None, &omega, &opts)
             .expect("dynamics_low");
-        agree_complex(
+        assert_complexes_close(
             &low.value[0],
             &expected,
             1e-10,
@@ -363,7 +363,7 @@ mod tests {
             .iter()
             .map(|&omega| Complex::from(0.5 * lorentzian(omega, 0.0, eta(opts.broadening))))
             .collect();
-        agree_complex(&zero.value[0], &expected, 1e-12, "the line of weight 1 / 2");
+        assert_complexes_close(&zero.value[0], &expected, 1e-12, "the line of weight 1 / 2");
         assert_eq!(zero.integrated_weight[0].mean, 0.5);
         let low = dynamics_low(
             &h,
@@ -376,7 +376,7 @@ mod tests {
             &low_of(&opts),
         )
         .expect("dynamics_low");
-        agree_complex(
+        assert_complexes_close(
             &low.value[0],
             &zero.value[0],
             1e-10,
@@ -520,7 +520,7 @@ mod tests {
                 .collect();
             let tolerance = 1e-10 * expected.iter().copied().fold(1.0, f64::max);
             let spectrum: Vec<f64> = found.value[0].iter().map(|x| x.re).collect();
-            agree_real(&spectrum, &expected, tolerance, what);
+            assert_reals_close(&spectrum, &expected, tolerance, what);
         }
     }
 }

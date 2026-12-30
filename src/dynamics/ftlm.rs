@@ -27,7 +27,7 @@ use crate::sampling::SampleRange;
 
 use crate::budget::EIGH_COPIES;
 
-use crate::budget::{dense, uncountable};
+use crate::budget::{dense_bytes, uncountable};
 use crate::dynamics::reduction::lines_bytes;
 use crate::krylov::{peak_within, tridiagonalize};
 use crate::sampling::{admit_samples, gaussian_start, over};
@@ -56,7 +56,7 @@ pub(super) struct ThermalSpectrumRequest<'a> {
 ///
 /// Returns `Error::CapacityExceeded` through `uncountable` for a number of
 /// bytes no `usize` can hold.
-fn counted(limit: usize, bytes: Option<usize>) -> Result<usize, Error> {
+fn countable(limit: usize, bytes: Option<usize>) -> Result<usize, Error> {
     bytes.ok_or(uncountable(limit))
 }
 
@@ -200,7 +200,7 @@ fn sample(
 ///
 /// # Errors
 ///
-/// Returns the errors of the block Hamiltonians, of `jump_of`, of `counted`,
+/// Returns the errors of the block Hamiltonians, of `jump_of`, of `countable`,
 /// of `peak_within`, of `admit_samples` and of `over`.
 fn sample_block(
     call: &ThermalSpectrumRequest<'_>,
@@ -211,9 +211,9 @@ fn sample_block(
     previous: usize,
 ) -> Result<Vec<SampleSpectrum>, Error> {
     let limits = call.limits;
-    let per = counted(limits.peak, lines_bytes(call.omega.len(), call.betas.len()))?;
+    let per = countable(limits.peak, lines_bytes(call.omega.len(), call.betas.len()))?;
     let retained = |n: usize| {
-        counted(
+        countable(
             limits.peak,
             n.checked_mul(per).and_then(|v| v.checked_add(call.headers)),
         )
@@ -233,7 +233,7 @@ fn sample_block(
     let dim = blocks[b].len();
     let krylov = call.krylov.min(dim);
     let mut bases = vec![(krylov, dim)];
-    let mut small = dense(krylov, krylov, EIGH_COPIES + 1);
+    let mut small = dense_bytes(krylov, krylov, EIGH_COPIES + 1);
     let mut lifted = hamiltonians.at(b)?.hamiltonian.lifted_bytes().unwrap_or(0);
     if let Some(to) = target {
         hamiltonians.ensure(to, &mut held)?;
@@ -241,20 +241,20 @@ fn sample_block(
         bases.push((wide, blocks[to].len()));
         // the second eigendecomposition, the overlap matrix, its two
         // products and the amplitudes with the transitions
-        let squared = counted(limits.peak, wide.checked_mul(wide))?;
-        let products = counted(limits.peak, squared.checked_add(4 * wide * krylov))?
+        let squared = countable(limits.peak, wide.checked_mul(wide))?;
+        let products = countable(limits.peak, squared.checked_add(4 * wide * krylov))?
             .checked_mul(size_of::<Complex>())
             .ok_or(uncountable(limits.peak))?;
-        small = counted(
+        small = countable(
             limits.peak,
-            dense(wide, wide, EIGH_COPIES + 1).checked_add(products),
+            dense_bytes(wide, wide, EIGH_COPIES + 1).checked_add(products),
         )?;
         lifted =
             lifted.saturating_add(hamiltonians.at(to)?.hamiltonian.lifted_bytes().unwrap_or(0));
     }
     let peak = peak_within(call.budget, limits.peak, &bases, small, lifted)?;
     held.kept = retained(previous)?;
-    let records = counted(limits.peak, per.checked_mul(numbers.count))?;
+    let records = countable(limits.peak, per.checked_mul(numbers.count))?;
     let at_once = admit_samples(&held, records, peak, call.budget, limits)?;
     let source = hamiltonians.at(b)?;
     let place = target.map(|to| hamiltonians.at(to)).transpose()?;
@@ -403,7 +403,7 @@ mod tests {
     /// denominator of its two Krylov spaces, computed densely, to
     /// `1e-10`; with `a` the identity `integrated_weight` is `1`.
     #[test]
-    fn the_thermal_spectrum() {
+    fn on_the_complete_krylov_space_the_thermal_spectrum_is_the_explicit_lehmann_sum() {
         let model = chain(8, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
@@ -575,7 +575,7 @@ mod tests {
     /// self-correlation of `a`; with `b` mapping the block elsewhere than
     /// `a` the function is zero, the denominators alone remaining.
     #[test]
-    fn the_cross_response() {
+    fn on_the_complete_krylov_spaces_the_cross_correlation_is_the_explicit_lehmann_sum() {
         let model = chain(8, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");

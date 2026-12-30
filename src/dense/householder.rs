@@ -614,7 +614,7 @@ mod tests {
     /// The in-place transpose exchanges `i j` with `j i` and is its
     /// own inverse, partial blocks included.
     #[test]
-    fn transpose_in_place() {
+    fn the_in_place_transpose_is_its_own_inverse() {
         for n in [1usize, 16, 37] {
             let original: Vec<f64> = (0..n * n).map(|k| k as f64).collect();
             let mut a = original.clone();
@@ -652,7 +652,7 @@ mod tests {
     /// The traces of the first four powers equal the power sums of the
     /// eigenvalues, for both solvers.
     #[test]
-    fn spectral_moments() {
+    fn the_traces_of_the_first_four_powers_equal_the_power_sums_of_the_eigenvalues_for_both_solvers() {
         let mut rng = Xorshift64::new(41);
         for (real, solve) in [(true, eigh_real as Solver), (false, eigh_complex as Solver)] {
             let a = hermitian(30, real, &mut rng).scaled(Complex::from(1.0 / 3.0));
@@ -670,7 +670,7 @@ mod tests {
     /// Degenerate eigenvalues, the zero matrix, the identity, tiny
     /// sizes, an isolated basis vector and a large diagonal shift.
     #[test]
-    fn degenerate_and_structured() {
+    fn degenerate_eigenvalues_and_structured_matrices_give_their_eigenvalues() {
         let mut rng = Xorshift64::new(5);
         let mut a = hermitian(6, true, &mut rng);
         for k in 1..6 {
@@ -742,7 +742,7 @@ mod tests {
     /// cluster span its exact eigenspace, `|P v - v| <= 1e-13` for the
     /// exact projector `P` of the cluster.
     #[test]
-    fn degenerate_clusters() {
+    fn the_eigenvectors_of_a_degenerate_cluster_of_a_complex_matrix_span_its_eigenspace() {
         let n = 12;
         let values = [
             -1.0, -1.0, 0.25, 0.25, 0.25, 2.0, 3.0, 5.0, 7.0, 11.0, 13.0, 17.0,
@@ -779,7 +779,7 @@ mod tests {
     /// The Wilkinson matrix `W21^-`: the traces of the first two powers
     /// are `110` and `810`.
     #[test]
-    fn wilkinson_matrix() {
+    fn the_wilkinson_matrix_w21_minus_has_the_power_sums_110_and_810() {
         let n = 21;
         let mut a = DenseMat::zeros(n);
         for i in 0..n {

@@ -124,7 +124,7 @@ fn solve(
     route: impl Fn(usize) -> Path,
     threads: bool,
 ) -> Result<(Vec<f64>, DenseMat), Error> {
-    validate(name, a)?;
+    check(name, a)?;
     let complex = a.as_slice().iter().any(|z| z.im != 0.0);
     let width = if complex {
         size_of::<Complex>()
@@ -159,7 +159,7 @@ fn ascending(values: &[f64], vectors: &DenseMat) -> (Vec<f64>, DenseMat) {
 
 /// The input checks shared by the eigensolvers: `a` is square, holds
 /// only finite elements and is Hermitian within `HERMITICITY_TOLERANCE`.
-fn validate(name: &str, a: &DenseMat) -> Result<(), Error> {
+fn check(name: &str, a: &DenseMat) -> Result<(), Error> {
     if a.nrows() != a.ncols() {
         return Err(Error::InvalidInput(format!(
             "{name}: the matrix is {}x{}",
@@ -262,7 +262,7 @@ mod tests {
     /// The traces of the first three powers equal the power sums of the
     /// eigenvalues, for real and complex matrices.
     #[test]
-    fn spectral_moments() {
+    fn the_traces_of_the_first_three_powers_equal_the_power_sums_of_the_eigenvalues() {
         let mut rng = Xorshift64::new(77);
         for real in [true, false] {
             let a = hermitian(9, real, &mut rng);
@@ -298,10 +298,10 @@ mod tests {
         }
     }
 
-    /// Non-square, non-finite and non-Hermitian matrices are rejected,
+    /// Non-square, non-finite and non-Hermitian matrices are refused,
     /// by both eigensolvers.
     #[test]
-    fn rejects_bad_matrices() {
+    fn non_square_non_finite_and_non_hermitian_matrices_are_refused() {
         let mut a = DenseMat::zeros(2);
         a.set(0, 0, Complex::new(f64::NAN, 0.0));
         let mut b = DenseMat::zeros(2);
@@ -398,7 +398,7 @@ mod tests {
     /// The route of `eigh` follows the matrix order: Jacobi up to the
     /// routing threshold, Householder above.
     #[test]
-    fn routes_by_order() {
+    fn the_route_of_eigh_follows_the_matrix_order() {
         assert_eq!(route(1), Path::Jacobi);
         assert_eq!(route(JACOBI_THRESHOLD), Path::Jacobi);
         assert_eq!(route(JACOBI_THRESHOLD + 1), Path::Householder);
@@ -409,7 +409,7 @@ mod tests {
     /// real and complex, and the column of every eigenvalue is its
     /// eigenvector: `|a v - v diag(w)| <= 1e-13 |a|`.
     #[test]
-    fn eigenvalues_ascending() {
+    fn the_eigenvalues_ascend_and_every_column_is_its_eigenvector() {
         let mut rng = Xorshift64::new(23);
         for real in [true, false] {
             for n in [1, 2, 3, 7, 20] {
@@ -435,10 +435,10 @@ mod tests {
     }
 
     /// The dense matrices are billed before the decomposition runs: a
-    /// budget below their size rejects the matrix, and the default
+    /// budget below their size refuses the matrix, and the default
     /// budget admits the complex matrices of the orders 4900 and 5000.
     #[test]
-    fn budget_gate() {
+    fn a_budget_below_their_size_refuses_the_matrix_and_the_default_admits_the_orders_4900_and_5000() {
         let mut rng = Xorshift64::new(5);
         let a = hermitian(8, false, &mut rng);
         let requested = EIGH_COPIES * 64 * size_of::<Complex>();

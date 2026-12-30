@@ -204,7 +204,7 @@ mod tests {
     /// A real symmetric matrix with a degenerate pair: `A v = w v`,
     /// `v^T v = 1` and the degenerate value twice.
     #[test]
-    fn real_symmetric() {
+    fn a_real_symmetric_matrix_with_a_degenerate_pair_gives_its_eigenvector_and_the_degenerate_value_twice() {
         let mut rng = Xorshift64::new(5);
         let mut a = hermitian(6, true, &mut rng);
         for k in 1..6 {
@@ -228,7 +228,7 @@ mod tests {
     /// A complex Hermitian matrix with degenerate entries: `A v = w v`
     /// and `v^dag v = 1`.
     #[test]
-    fn complex_hermitian() {
+    fn a_complex_hermitian_matrix_with_degenerate_entries_gives_a_normalized_eigenvector() {
         let mut rng = Xorshift64::new(9);
         let mut a = hermitian(8, false, &mut rng);
         for i in [0, 1, 2] {

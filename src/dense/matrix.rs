@@ -303,7 +303,7 @@ mod tests {
 
     /// Constructors, element access and the real conversion round-trip.
     #[test]
-    fn construction_and_access() {
+    fn constructors_element_access_and_the_real_conversion_round_trip_agree() {
         let mut m = DenseMat::zeros_shape(2, 3);
         assert_eq!((m.nrows(), m.ncols()), (2, 3));
         m.set(1, 2, Complex::new(1.0, -1.0));
@@ -363,7 +363,7 @@ mod tests {
 
     /// The adjoint and the product.
     #[test]
-    fn adjoint_and_product() {
+    fn the_adjoint_and_the_product_agree_with_their_definitions() {
         let a = DenseMat::from_real(2, 3, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
         let b = DenseMat::from_real(3, 2, &[1.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
         let c = a.matmul(&b);
@@ -464,7 +464,7 @@ mod tests {
     /// Out-of-range access is a programming error.
     #[test]
     #[should_panic(expected = "outside")]
-    fn get_outside() {
+    fn out_of_range_access_is_a_programming_error() {
         let _ = DenseMat::zeros(2).get(2, 0);
     }
 
@@ -472,14 +472,14 @@ mod tests {
     /// whichever side is the longer one.
     #[test]
     #[should_panic(expected = "trace on non-square matrix")]
-    fn trace_of_a_tall_matrix() {
+    fn the_trace_of_a_tall_matrix_is_a_programming_error() {
         let _ = DenseMat::zeros_shape(3, 2).trace();
     }
 
     /// The same with more columns than rows.
     #[test]
     #[should_panic(expected = "trace on non-square matrix")]
-    fn trace_of_a_wide_matrix() {
+    fn the_trace_of_a_wide_matrix_is_a_programming_error() {
         let _ = DenseMat::zeros_shape(2, 3).trace();
     }
 
@@ -550,7 +550,7 @@ mod tests {
     /// The sum and the difference are element by element, the finiteness
     /// that of every element; shapes that differ are a programming error.
     #[test]
-    fn sum_difference_and_finiteness() {
+    fn the_sum_and_the_difference_are_element_by_element_and_the_finiteness_that_of_every_element() {
         let a = DenseMat::from_vec(1, 2, vec![Complex::new(1.0, 1.0), Complex::from(2.0)]);
         let b = DenseMat::from_vec(1, 2, vec![Complex::new(0.5, -1.0), Complex::from(-1.0)]);
         assert_eq!(

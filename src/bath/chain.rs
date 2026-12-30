@@ -561,9 +561,9 @@ mod tests {
 
     /// A grid that is not increasing, data that are not a positive
     /// measure, a time outside `(0, beta)` and a pole of the bath are
-    /// rejected.
+    /// refused.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         let (beta, n) = (10.0, 64);
         let poles = [(-2.0, 1.0f64), (1.0, 0.8)];
         let grid = linspace(-4.0, 4.0, 41);
@@ -670,7 +670,7 @@ mod tests {
     /// moments, the levels ascending and those of one energy merged, the
     /// levels without weight left out, and no residual: nothing was
     /// fitted. A negative weight, an energy or a weight that is not a
-    /// number and a bath without weight are rejected.
+    /// number and a bath without weight are refused.
     #[test]
     fn a_star_bath_given_directly_is_its_chain() {
         let beta = 10.0;
