@@ -44,7 +44,7 @@ pub(crate) const EIGH_COPIES: usize = 5;
 
 /// The bytes of `copies` dense matrices of `rows x columns` complex
 /// numbers, `usize::MAX` when they do not fit in a `usize`.
-pub(crate) fn dense(rows: usize, cols: usize, copies: usize) -> usize {
+pub(crate) fn dense_bytes(rows: usize, cols: usize, copies: usize) -> usize {
     rows.checked_mul(cols)
         .and_then(|n| n.checked_mul(copies))
         .and_then(|n| n.checked_mul(size_of::<Complex>()))
@@ -181,11 +181,11 @@ mod tests {
     /// eigendecomposition.
     #[test]
     fn the_dense_estimates_are_those_of_the_roadmap() {
-        assert_eq!(dense(4900, 4900, 1), 384_160_000);
-        assert_eq!(dense(5000, 5000, 1), 400_000_000);
-        assert_eq!(dense(4900, 4900, 5), 5 * 384_160_000);
-        assert_eq!(dense(usize::MAX, 2, 1), usize::MAX);
-        assert_eq!(dense(2, 2, usize::MAX), usize::MAX);
+        assert_eq!(dense_bytes(4900, 4900, 1), 384_160_000);
+        assert_eq!(dense_bytes(5000, 5000, 1), 400_000_000);
+        assert_eq!(dense_bytes(4900, 4900, 5), 5 * 384_160_000);
+        assert_eq!(dense_bytes(usize::MAX, 2, 1), usize::MAX);
+        assert_eq!(dense_bytes(2, 2, usize::MAX), usize::MAX);
     }
 
     /// The budget of the vectors holds a Lanczos search of fifty vectors

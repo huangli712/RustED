@@ -28,7 +28,7 @@ use crate::budget::EIGH_COPIES;
 
 use crate::assembly::leaks;
 use crate::blocks::check_blocks;
-use crate::budget::{dense, uncountable};
+use crate::budget::{dense_bytes, uncountable};
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::krylov::{check_krylov, peak_within, tridiagonalize_deflated};
 use crate::spectral::{check_beta, check_frequencies};
@@ -158,7 +158,7 @@ impl OpticalBlock<'_> {
             self.opts.budget,
             self.limits.peak,
             &[(krylov, dim)],
-            dense(krylov, krylov, EIGH_COPIES + 1),
+            dense_bytes(krylov, krylov, EIGH_COPIES + 1),
             self.vectors(self.kept.states.len())?,
         )?;
         held.admit(LINE * 2 * krylov, peak, self.limits)?;
@@ -493,7 +493,7 @@ mod tests {
     use crate::transport::{bond_kinetic, lattice_current};
 
     use crate::testing::{
-        agree_real, excitation, fermions, fock_blocks, number_operator, spinless, strong,
+        assert_reals_close, excitation, fermions, fock_blocks, number_operator, spinless, strong,
     };
 
     /// The reference of the script for the ring of six spinless
@@ -745,7 +745,7 @@ mod tests {
             found.residual
         );
         agree_lines(&strong(&found.lines, 1e-6), lines, 1e-10, what);
-        agree_real(&found.sigma_reg, sigma, 1e-10, what);
+        assert_reals_close(&found.sigma_reg, sigma, 1e-10, what);
     }
 
     /// The conductivity of the ring of six spinless fermions on the

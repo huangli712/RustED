@@ -358,7 +358,7 @@ mod tests {
 
     /// `--help` gives no settings and the usage names every key.
     #[test]
-    fn the_help_is_asked() {
+    fn help_gives_no_settings_and_the_usage_names_every_key() {
         assert_eq!(parsed(&["--help"]), Ok(None));
         assert_eq!(parsed(&["--scale", "1", "--help"]), Ok(None));
         let text = usage("program", KEYS, "about the program");

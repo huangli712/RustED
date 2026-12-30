@@ -20,7 +20,7 @@ use crate::hilbert::{Sector, State};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 
 /// How the transform of a projection is held.
 #[derive(Clone)]
@@ -273,7 +273,7 @@ impl Projection {
     /// 2 GiB.
     fn generated(&self) -> Result<DenseMat, Error> {
         let rows = self.from.len();
-        ensure(dense(rows, self.len(), 1), DENSE_BUDGET)?;
+        ensure(dense_bytes(rows, self.len(), 1), DENSE_BUDGET)?;
         Ok(match &self.kind {
             ProjectionRepr::Dense(matrix) => matrix.clone(),
             ProjectionRepr::Orbits(basis) => basis.to_dense(rows),
@@ -495,7 +495,7 @@ mod tests {
         let basis = ParityBasis::new(Parity::Even, image, vec![Complex::ONE; dim], &sector)
             .expect("images");
         let projection = Projection::structured(sector, ProjectionRepr::Images(Box::new(basis)));
-        let need = dense(dim, projection.len(), 1);
+        let need = dense_bytes(dim, projection.len(), 1);
         assert!(need > DENSE_BUDGET);
         assert_eq!(
             projection.materialize(),
