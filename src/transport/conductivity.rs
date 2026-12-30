@@ -5,25 +5,52 @@
 // Purpose : the optical conductivity of a lattice and its Drude weight
 //
 
-use crate::assembly::{Action, HamiltonianCache};
+use std::f64::consts::PI;
+
+use std::mem::size_of;
+
+use fir::complex::Complex;
+
+use fir::linalg::slice_dotc;
+
+use crate::assembly::{Action, BlockHamiltonian, HamiltonianCache};
 use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::diagonalization::ThermalTruncation;
 use crate::error::Error;
 use crate::hilbert::Space;
+use crate::lineshape::Broadening;
 use crate::operators::Expr;
-use crate::transport::drude::DrudeSums;
-use crate::transport::optical::{ConductivityOpts, OpticalConductivity};
-use crate::transport::optical_transitions::{KeptStates, OpticalBlock};
+use crate::transport::optical::{ConductivityOpts, DrudeSums, OpticalConductivity};
 
 use crate::assembly::leaking;
 use crate::blocks::check_blocks;
+use crate::budget::EIGH_COPIES;
+use crate::budget::{dense, uncountable};
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
-use crate::krylov::check_krylov;
-use crate::spectral::check_frequency;
-use crate::transport::optical_transitions::regular;
+use crate::krylov::{admitted, check_krylov, tridiagonalize_deflated};
+use crate::lineshape::profile;
+use crate::spectral::{check_beta, check_frequencies};
 
 const CALLER: &str = "conductivity";
+
+/// The bytes one line of the regular conductivity keeps.
+const LINE: usize = size_of::<(f64, f64)>();
+
+/// The largest squared norm of the image of the current off the states
+/// kept, against the squared norm of the image, below which the
+/// transitions to the states left out are taken as none.
+const NEGLIGIBLE: f64 = 1e-24;
+
+/// The least squared norm of the image of the current off the states
+/// kept, against the largest one the images of the basis vectors probed
+/// have, below which it is that of an image that vanishes: what the
+/// rounding leaves of such an image lies far below.
+const VANISHING: f64 = 1e-20;
+
+/// The basis vectors, spread over a block, the images of which give the
+/// scale of the current on it.
+const PROBES: usize = 8;
 
 /// The optical conductivity of the current `J = dH / dA` and the kinetic
 /// energy of the bonds `tau = d^2H / dA^2` on the `blocks` of `space` at
@@ -91,7 +118,7 @@ pub fn conductivity(
     let mut held = MemoryUsage::default();
     // The outputs: a frequency and a value each.
     held.admit(0, 16 * omega.len(), limits)?;
-    let (kept, truncation) = kept(h, space, blocks, opts)?;
+    let (kept, truncation) = kept_states(h, space, blocks, opts)?;
     let mut hamiltonians = HamiltonianCache::new(h, space, blocks, limits);
     let mut sums = DrudeSums::default();
     let mut lines = Vec::new();
@@ -144,6 +171,170 @@ pub fn conductivity(
     })
 }
 
+/// The orthonormal states kept in one block, in ascending energy order.
+#[derive(Default)]
+struct KeptStates {
+    energies: Vec<f64>,
+    states: Vec<Vec<Complex>>,
+    /// Populations normalized over the kept states of all blocks.
+    weights: Vec<f64>,
+}
+
+/// One block of the optical trace.
+struct OpticalBlock<'a> {
+    block: &'a BlockHamiltonian<'a>,
+    kept: &'a KeptStates,
+    opts: &'a ConductivityOpts,
+    volume: f64,
+    limits: MemoryLimits,
+}
+
+impl OpticalBlock<'_> {
+    /// Trace the kinetic energy and both parts of the current image.
+    fn accumulate(
+        &self,
+        current: &Action<'_>,
+        kinetic: &Action<'_>,
+        held: &mut MemoryUsage,
+        sums: &mut DrudeSums,
+        lines: &mut Vec<(f64, f64)>,
+    ) -> Result<(), Error> {
+        held.admit(0, self.vectors(2)?, self.limits)?;
+        let scale = current_scale(current)?;
+        for (n, state) in self.kept.states.iter().enumerate() {
+            let image = current.apply(state)?;
+            let bond = kinetic.apply(state)?;
+            sums.kinetic += self.kept.weights[n] * slice_dotc(state, &bond).re;
+
+            let found = self.to_kept(n, &image, sums);
+            held.admit(LINE * found.len(), self.vectors(4)?, self.limits)?;
+            held.kept += LINE * found.len();
+            lines.extend(found);
+
+            let found = self.to_omitted(n, image, scale, held, sums)?;
+            held.kept += LINE * found.len();
+            lines.extend(found);
+        }
+        Ok(())
+    }
+
+    /// Each kept pair contributes one direction here and the reverse
+    /// direction from the other state. Degenerate pairs give no line.
+    fn to_kept(&self, n: usize, image: &[Complex], sums: &mut DrudeSums) -> Vec<(f64, f64)> {
+        let (energy, weight) = (self.kept.energies[n], self.kept.weights[n]);
+        let mut within = 0.0;
+        let mut found = Vec::new();
+        for (m, other) in self.kept.states.iter().enumerate() {
+            let element = slice_dotc(other, image);
+            let gap = self.kept.energies[m] - energy;
+            if gap.abs() > self.opts.degeneracy {
+                let strength = element.abs_sqr();
+                sums.inverse_gap += weight * strength / gap;
+                if strength > 0.0 {
+                    found.push((
+                        gap,
+                        PI * (weight - self.kept.weights[m]) * strength / (self.volume * gap),
+                    ));
+                }
+            } else {
+                // The projection includes the initial state itself.
+                within += element.abs_sqr();
+            }
+        }
+        sums.level += weight * within;
+        found
+    }
+
+    /// The spectral measure of the current image projected twice off
+    /// the kept states supplies both directions of each omitted pair.
+    fn to_omitted(
+        &self,
+        n: usize,
+        mut image: Vec<Complex>,
+        scale: f64,
+        held: &MemoryUsage,
+        sums: &mut DrudeSums,
+    ) -> Result<Vec<(f64, f64)>, Error> {
+        let whole = slice_dotc(&image, &image).re;
+        for _ in 0..2 {
+            for other in &self.kept.states {
+                let overlap = slice_dotc(other, &image);
+                for (x, &y) in image.iter_mut().zip(other) {
+                    *x -= overlap * y;
+                }
+            }
+        }
+        let strength = slice_dotc(&image, &image).re;
+        if strength <= NEGLIGIBLE * whole || strength <= VANISHING * scale {
+            return Ok(Vec::new());
+        }
+
+        // Admit the Krylov basis and dense problem before building them.
+        let dim = self.block.basis.len();
+        let krylov = self.opts.krylov.min(dim);
+        let peak = admitted(
+            self.opts.budget,
+            self.limits.total,
+            &[(krylov, dim)],
+            dense(krylov, krylov, EIGH_COPIES + 1),
+            self.vectors(self.kept.states.len())?,
+        )?;
+        held.admit(LINE * 2 * krylov, peak, self.limits)?;
+        let matvec = |x: &[Complex]| self.block.hamiltonian.apply(x);
+        let measure = tridiagonalize_deflated(dim, &matvec, &image, krylov, &self.kept.states)?;
+        let (theta, masses) = measure.spectral_measure()?;
+        let (energy, weight) = (self.kept.energies[n], self.kept.weights[n]);
+        let mut found = Vec::new();
+        for (&theta, &mass) in theta.iter().zip(&masses) {
+            let gap = theta - energy;
+            if mass > 0.0 && gap.abs() > self.opts.degeneracy {
+                sums.inverse_gap += weight * mass / gap;
+                let amount = PI * weight * mass / (self.volume * gap);
+                found.push((gap, amount));
+                found.push((-gap, amount));
+            }
+        }
+        Ok(found)
+    }
+
+    /// Storage of `count` complex vectors on this block.
+    fn vectors(&self, count: usize) -> Result<usize, Error> {
+        count
+            .checked_mul(self.block.basis.len())
+            .and_then(|n| n.checked_mul(size_of::<Complex>()))
+            .ok_or(uncountable(self.limits.total))
+    }
+}
+
+/// The largest squared norm of the current on a few basis vectors
+/// spread over the block.
+fn current_scale(current: &Action<'_>) -> Result<f64, Error> {
+    let dim = current.dim();
+    let probes = dim.min(PROBES);
+    let mut scale = 0.0f64;
+    for k in 0..probes {
+        let mut probe = vec![Complex::ZERO; dim];
+        probe[k * dim / probes] = Complex::ONE;
+        let image = current.apply(&probe)?;
+        scale = scale.max(slice_dotc(&image, &image).re);
+    }
+    Ok(scale)
+}
+
+/// The Lorentzian sum of the regular lines, in sorted order.
+fn regular(omega: &[f64], lines: &[(f64, f64)], broadening: f64) -> Vec<f64> {
+    let lorentz = |x: f64| profile(Broadening::Lorentzian(broadening), x);
+    omega
+        .iter()
+        .map(|&omega| {
+            lines
+                .iter()
+                .map(|&(at, weight)| weight * lorentz(omega - at))
+                .sum()
+        })
+        .collect()
+}
+
 /// Validate the optical trace before building any block.
 fn check_inputs(
     space: &Space,
@@ -169,14 +360,10 @@ fn check_inputs(
             opts.broadening
         )));
     }
-    if let Some(beta) = opts.beta
-        && (!beta.is_finite() || beta <= 0.0)
-    {
-        return Err(Error::InvalidInput(format!(
-            "{CALLER}: the inverse temperature must be finite and positive, got {beta}"
-        )));
+    if let Some(beta) = opts.beta {
+        check_beta(CALLER, beta)?;
     }
-    check_frequency(CALLER, omega)?;
+    check_frequencies(CALLER, omega)?;
     check_krylov(CALLER, opts.krylov)?;
     if opts.beta.is_none() {
         BlockDecomposition::check(space, blocks, CALLER)
@@ -195,7 +382,7 @@ fn check_inputs(
 ///
 /// Returns the errors of `diagonalize_lowest`, of `ground_level` and of
 /// `diagonalize_thermal`.
-fn kept(
+fn kept_states(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],

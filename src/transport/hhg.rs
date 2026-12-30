@@ -17,7 +17,8 @@ use crate::realtime::Pulse;
 
 use crate::krylov::exp_iht;
 use crate::models::hubbard_peierls;
-use crate::realtime::{check_state, expectation, observable};
+use crate::realtime::{block_observable, check_state, expectation_on};
+use crate::spectral::check_frequencies;
 use crate::transport::current::current_at;
 
 /// The current under a pulse and its spectrum.
@@ -123,16 +124,7 @@ pub fn hhg(
             opts.pulse.e0, opts.pulse.t0
         )));
     }
-    if opts.omegas.is_empty() {
-        return Err(Error::InvalidInput(
-            "hhg: at least one frequency is needed".to_owned(),
-        ));
-    }
-    if let Some(bad) = opts.omegas.iter().find(|omega| !omega.is_finite()) {
-        return Err(Error::InvalidInput(format!(
-            "hhg: every frequency must be finite, got {bad}"
-        )));
-    }
+    check_frequencies("hhg", &opts.omegas)?;
     if hopping.flux != 0.0 {
         return Err(Error::InvalidInput(format!(
             "hhg: the hopping carries the flux {}, the state is taken without one",
@@ -157,8 +149,8 @@ pub fn hhg(
         let t = k as f64 * opts.dt;
         // the state and the current operator at the same instant
         let operator = current_at(lattice, hopping, opts.axis, opts.pulse.vector_potential(t))?;
-        let action = observable(space, &operator, basis)?;
-        current.push(expectation(&action, &state)?.re);
+        let action = block_observable(space, &operator, basis)?;
+        current.push(expectation_on(&action, &state)?.re);
         time.push(t);
         if k == opts.nt {
             break;
