@@ -75,7 +75,7 @@ pub(crate) fn uncountable(limit: usize) -> Error {
 pub(crate) struct MemoryLimits {
     /// Bytes alive at the peak of the call: the budget of the vectors
     /// and the dense budget.
-    pub(crate) total: usize,
+    pub(crate) peak: usize,
 
     /// Bytes the operators built for the blocks may hold: the dense
     /// budget.
@@ -90,7 +90,7 @@ impl MemoryLimits {
     /// a `usize`.
     pub(crate) fn new(budget: usize) -> Result<MemoryLimits, Error> {
         Ok(MemoryLimits {
-            total: budget
+            peak: budget
                 .checked_add(DENSE_BUDGET)
                 .ok_or(uncountable(usize::MAX))?,
             resident: DENSE_BUDGET,
@@ -129,14 +129,14 @@ impl MemoryUsage {
         let held = self
             .resident
             .checked_add(self.kept)
-            .ok_or(uncountable(limits.total))?;
-        if held > limits.total {
+            .ok_or(uncountable(limits.peak))?;
+        if held > limits.peak {
             return Err(Error::CapacityExceeded {
                 requested: held,
-                limit: limits.total,
+                limit: limits.peak,
             });
         }
-        Ok((limits.total - held, limits.resident - self.resident))
+        Ok((limits.peak - held, limits.resident - self.resident))
     }
 
     /// Admit `kept` more bytes of records, counted twice for reduction,
@@ -154,20 +154,20 @@ impl MemoryUsage {
         let kept = self
             .kept
             .checked_add(kept)
-            .ok_or(uncountable(limits.total))?;
-        let twice = kept.checked_mul(2).ok_or(uncountable(limits.total))?;
+            .ok_or(uncountable(limits.peak))?;
+        let twice = kept.checked_mul(2).ok_or(uncountable(limits.peak))?;
         let needed = self
             .resident
             .checked_add(twice)
             .and_then(|n| n.checked_add(peak))
-            .ok_or(uncountable(limits.total))?;
-        if needed > limits.total {
+            .ok_or(uncountable(limits.peak))?;
+        if needed > limits.peak {
             return Err(Error::CapacityExceeded {
                 requested: needed,
-                limit: limits.total,
+                limit: limits.peak,
             });
         }
-        let room = limits.total - self.resident - 2 * kept;
+        let room = limits.peak - self.resident - 2 * kept;
         Ok((room / peak.max(1)).max(1))
     }
 }

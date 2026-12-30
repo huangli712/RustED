@@ -139,7 +139,6 @@ pub(crate) fn scale(alpha: f64, beta: Option<&f64>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f64::consts::TAU;
 
     use fir::rng::Rng;
 
@@ -199,6 +198,8 @@ mod tests {
     #[cfg(feature = "parallel")]
     #[test]
     fn the_shared_projection_is_the_serial_one() {
+        use std::f64::consts::TAU;
+
         let (dim, count) = (8192, 2 * BLOCK);
         assert!(dim * BLOCK >= PARALLEL_PROJECT);
         // the columns of the Fourier matrix, orthonormal to the rounding
