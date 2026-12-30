@@ -15,9 +15,8 @@ mod space;
 
 pub use charge::Charge;
 pub use factor::{Factor, FactorId, Spin};
+use rank::Ranking;
 pub use sector::Sector;
 pub use space::{Space, State};
-
-pub(super) use rank::Ranking;
 
 pub(crate) use space::{check_distinct, occupation};
