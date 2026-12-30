@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/krylov/workspace.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : memory requirements of Krylov bases and their small dense problems
 //
 

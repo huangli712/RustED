@@ -49,7 +49,7 @@ mod tests {
     use fir::sparse::Csr;
 
     use crate::hilbert::{Charge, Sector};
-    use crate::models::KanamoriParams;
+    use crate::models::Kanamori;
 
     use crate::krylov::{davidson, lanczos};
     use crate::models::kanamori_cluster;
@@ -60,7 +60,7 @@ mod tests {
     /// A block of the Kanamori atom, a strong diagonal: five orbitals at
     /// five electrons and `Sz = 1/2`, 100 states.
     fn kanamori() -> Csr {
-        let model = kanamori_cluster(&KanamoriParams::uniform(5, 4.0, 2.0, 1.0)).expect("model");
+        let model = kanamori_cluster(&Kanamori::uniform(5, 4.0, 2.0, 1.0)).expect("model");
         let sector =
             Sector::new(&model.space, &[Charge::NFermion(5), Charge::Sz2(1)]).expect("sector");
         let csr = sparse(&model, &sector);

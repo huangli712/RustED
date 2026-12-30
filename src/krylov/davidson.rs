@@ -9,9 +9,6 @@
 
 use std::f64;
 
-#[cfg(test)]
-use std::mem::size_of;
-
 use fir::complex::Complex;
 use fir::rng::Xorshift64;
 
@@ -20,8 +17,8 @@ use fir::linalg::{random_unit_vector, slice_norm, slice_normalize};
 use crate::error::Error;
 use crate::krylov::Product;
 use crate::krylov::admission::{BasisCapacity, BasisRequirements};
-use crate::krylov::davidson_subspace::Subspace;
 use crate::krylov::eigensolver::{Eigenpairs, EigensolverOpts};
+use crate::krylov::subspace::Subspace;
 use crate::krylov::verification::{PassResult, PassStats};
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
@@ -31,8 +28,11 @@ use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::krylov::admission::{admit, complement, retained, validate};
 use crate::krylov::product::image;
-use crate::krylov::verification::{note_pass, verified};
+use crate::krylov::verification::verified;
 use crate::vector::project;
+
+#[cfg(test)]
+use crate::krylov::verification::note_pass;
 
 /// Smallest magnitude of a denominator `D - theta` of a Jacobi
 /// correction, this fraction of the range of the diagonal.
@@ -218,7 +218,7 @@ impl Search<'_> {
                 if converged[j] {
                     continue;
                 }
-                let t = jacobi(r, diagonal, thetas[j], floor, range);
+                let t = precondition(r, diagonal, thetas[j], floor, range);
                 if t.iter().any(|z| !z.is_finite()) {
                     return Err(stuck(tally));
                 }
@@ -488,6 +488,7 @@ fn pass(
 ) -> Result<PassResult, Error> {
     let mut tally = PassStats::default();
     let found = search.run(capacity, start, rng, &mut tally);
+    #[cfg(test)]
     note_pass(tally.products, tally.restarts);
     found.map(|found| PassResult { found, tally })
 }
@@ -524,7 +525,13 @@ fn difference(image: &[Complex], v: &[Complex], theta: f64) -> Vec<Complex> {
 /// `r / (D - theta)`, a denominator below the `floor` in magnitude
 /// replaced by the floor of its sign, `+floor` when it is zero; the
 /// residual itself when the `range` of the diagonal is zero.
-fn jacobi(r: &[Complex], diagonal: &[f64], theta: f64, floor: f64, range: f64) -> Vec<Complex> {
+fn precondition(
+    r: &[Complex],
+    diagonal: &[f64],
+    theta: f64,
+    floor: f64,
+    range: f64,
+) -> Vec<Complex> {
     if range == 0.0 {
         return r.to_vec();
     }
@@ -580,6 +587,7 @@ fn orthogonalized(
 mod tests {
     use super::*;
 
+    use std::mem::size_of;
     use std::time::Instant;
 
     use fir::linalg::DenseMat;

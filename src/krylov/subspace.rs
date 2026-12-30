@@ -1,6 +1,6 @@
 //
 // Project : RustED
-// File    : src/krylov/davidson_subspace.rs
+// File    : src/krylov/subspace.rs
 // Purpose : the Davidson basis, its images and the projected operator
 //
 

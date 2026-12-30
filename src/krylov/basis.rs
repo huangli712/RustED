@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/krylov/lanczos_basis.rs
+// File    : src/krylov/basis.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Krylov space of a start vector under a Hermitian operator:
 //           its basis and the functions of the operator applied to the
@@ -12,7 +12,7 @@ use fir::linalg::DenseMat;
 
 use crate::error::Error;
 use crate::krylov::Product;
-use crate::krylov::jacobi_matrix::TridiagonalData;
+use crate::krylov::jacobi::TridiagonalData;
 
 use crate::krylov::check_krylov;
 use crate::krylov::product::image;

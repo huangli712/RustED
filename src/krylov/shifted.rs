@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/krylov/arnoldi_resolvent.rs
+// File    : src/krylov/shifted.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the resolvent of a linear operator on the Krylov space of its
 //           Arnoldi factorization: the systems on the shifted energies solved

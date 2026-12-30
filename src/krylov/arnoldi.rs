@@ -261,9 +261,9 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use super::super::arnoldi_resolvent::{ArnoldiOpts, ArnoldiResolvent};
+    use super::super::shifted::{ArnoldiOpts, ArnoldiResolvent};
 
-    use super::super::arnoldi_resolvent::arnoldi_resolvent;
+    use super::super::shifted::arnoldi_resolvent;
     use crate::krylov::tridiagonalize;
     use crate::testing::{hermitian, near, product_by, random, spectral};
 

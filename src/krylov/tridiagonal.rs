@@ -13,7 +13,7 @@ use fir::linalg::DenseMat;
 use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::error::Error;
-use crate::krylov::jacobi_matrix::TridiagonalData;
+use crate::krylov::jacobi::TridiagonalData;
 use crate::krylov::{LanczosBasis, Product};
 
 use crate::krylov::product::image;

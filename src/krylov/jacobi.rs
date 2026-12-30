@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/krylov/jacobi_matrix.rs
+// File    : src/krylov/jacobi.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Lanczos Jacobi matrix, its eigendecomposition and spectral measure
 //

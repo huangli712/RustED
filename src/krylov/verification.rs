@@ -80,6 +80,7 @@ pub(super) fn verified<S>(
         .saturating_mul(dim)
         .saturating_mul(size_of::<Complex>());
     let capacity = admitted(opts.budget.saturating_sub(held), held)?;
+    #[cfg(test)]
     note_start();
     let verification = match verification(capacity, state) {
         Err(Error::NotConverged {
@@ -111,22 +112,12 @@ fn note_start() {
     STARTS.with(|starts| starts.set(starts.get() + 1));
 }
 
-/// Note a start vector generated for a verification search; nothing
-/// outside the tests.
-#[cfg(not(test))]
-fn note_start() {}
-
 /// Note the products and the thick restarts of a pass of a search;
 /// nothing outside the tests.
 #[cfg(test)]
 pub(super) fn note_pass(products: usize, restarts: usize) {
     PASSES.with(|passes| passes.borrow_mut().push((products, restarts)));
 }
-
-/// Note the products and the thick restarts of a pass of a search;
-/// nothing outside the tests.
-#[cfg(not(test))]
-pub(super) fn note_pass(_: usize, _: usize) {}
 
 /// The passes of the searches run on this thread since the last
 /// `forget_passes`, their products and their thick restarts.

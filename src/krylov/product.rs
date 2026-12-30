@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/krylov/product.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : operator products and their dimension checks
 //
 
