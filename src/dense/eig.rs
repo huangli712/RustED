@@ -215,6 +215,8 @@ pub(crate) fn spectral_solve(
 mod tests {
     use super::*;
 
+    use std::f64::consts::PI;
+
     use fir::complex::Complex;
     use fir::rng::Xorshift64;
 
@@ -233,7 +235,7 @@ mod tests {
         let mut v = DenseMat::zeros(n);
         for j in 0..n {
             for k in 0..n {
-                let angle = 2.0 * std::f64::consts::PI * (j as f64) * (k as f64) / n as f64;
+                let angle = 2.0 * PI * (j as f64) * (k as f64) / n as f64;
                 v.set(
                     j,
                     k,

@@ -391,9 +391,9 @@ mod tests {
 
     use fir::combinatorics::binomial;
 
-    use crate::budget::DENSE_BUDGET;
-
     use crate::hilbert::Sector;
+
+    use crate::budget::DENSE_BUDGET;
 
     use crate::testing::space;
 
