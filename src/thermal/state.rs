@@ -333,6 +333,7 @@ impl ThermalState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::f64::consts::FRAC_1_SQRT_2;
 
     use std::slice::from_ref;
@@ -357,6 +358,153 @@ mod tests {
         replay, ring_particle_hole, ring_symmetries, ring_translation, spectra, structured,
         thermal, total_number,
     };
+
+    /// The closed forms of the Hubbard atom `(u, mu)` at `beta`:
+    /// `Z`, `<H>`, `C`, `S` and `F`.
+    fn closed_forms(u: f64, mu: f64, beta: f64) -> (f64, f64, f64, f64, f64) {
+        // the empty state at 0, two states at -mu, one at U - 2 mu
+        let single = (beta * mu).exp();
+        let double = (beta * (2.0 * mu - u)).exp();
+        let z = 1.0 + 2.0 * single + double;
+        let energy = (-2.0 * mu * single + (u - 2.0 * mu) * double) / z;
+        let second = (2.0 * mu * mu * single + (u - 2.0 * mu).powi(2) * double) / z;
+        (
+            z,
+            energy,
+            beta * beta * (second - energy * energy),
+            z.ln() + beta * energy,
+            -z.ln() / beta,
+        )
+    }
+
+    /// `<v|a|v>` for the dense `a` and the vector `v`.
+    fn quadratic(a: &DenseMat, v: &[Complex]) -> Complex {
+        (0..a.nrows())
+            .map(|r| v[r].conj() * (0..a.ncols()).map(|c| a.get(r, c) * v[c]).sum::<Complex>())
+            .sum()
+    }
+
+    /// The largest `|<n|O|n>|` over the eigenstates of the dense `spectrum`.
+    fn peak(op: &Expr, space: &Space, spectrum: &Diagonalized) -> f64 {
+        let mut peak = 0.0f64;
+        for block in spectrum.blocks().iter() {
+            let sector = block.basis.sector();
+            let dense = op.assemble(space, sector, sector, 0.0).expect("assemble");
+            let values = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
+            for n in 0..values.nrows() {
+                peak = peak.max(values.get(n, n).abs());
+            }
+        }
+        peak
+    }
+
+    /// The structured `block` of `h` through `diagonalize_lowest`,
+    /// `diagonalize_thermal` and `ground_level`: the two lowest
+    /// eigenpairs are those of the dense spectrum within `1e-10` (a
+    /// search gives one Ritz vector per distinct eigenvalue at least, a
+    /// degenerate partner may come with it or from `ground_level`), and
+    /// so are the three states the thermal enumeration keeps, degenerate
+    /// partners included; the ground level
+    /// returns vectors of the dimension of the block and as many
+    /// partners as the dense spectrum counts, the expectation of the
+    /// `op` over the level is the one of the dense eigenvectors within
+    /// `1e-10`, and the dense form of the block was never generated.
+    fn check_entries(space: &Space, h: &Expr, block: &BlockBasis, op: &Expr) {
+        let dim = block.len();
+        let dense = dense_spectrum(h, space, block);
+        let expected = &dense.blocks()[0].evals;
+        assert_eq!(dense.blocks()[0].evecs.nrows(), dim);
+        let opts = EigensolverOpts {
+            n_eigen: 2,
+            ..EigensolverOpts::default()
+        };
+        let low = diagonalize_lowest(h, space, from_ref(block), &opts).expect("lowest");
+        let found = &low.blocks[0];
+        assert_eq!(found.evals.len(), 2);
+        assert_eq!(found.evecs[0].len(), dim);
+        agree_lowest("the lowest", &found.evals, expected, 1e-10);
+        for (e, r) in found.evals.iter().zip(&found.residuals) {
+            assert!(*r <= 1e-10 * (1.0 + e.abs()), "the residual {r}");
+        }
+        let thermal =
+            diagonalize_thermal(h, space, from_ref(block), 5.0, 1e-8, 3, &opts).expect("thermal");
+        let kept = &thermal.blocks[0];
+        assert!(
+            !kept.evals.is_empty() && kept.evals.len() <= 3,
+            "{} states kept",
+            kept.evals.len()
+        );
+        assert_eq!(kept.evecs[0].len(), dim);
+        agree_within(
+            "the thermal states",
+            &kept.evals,
+            &expected[..kept.evals.len()],
+            1e-10,
+        );
+        // the ground level and its partners
+        let level = low.ground_level(h, 1e-8).expect("level");
+        let width = 1e-8 * (1.0 + level.energy.abs());
+        let of_the_level: Vec<usize> = (0..expected.len())
+            .filter(|&k| (expected[k] - level.energy).abs() <= width)
+            .collect();
+        assert_eq!(
+            level.states.len(),
+            of_the_level.len(),
+            "the partners of the level"
+        );
+        for (_, state) in &level.states {
+            assert_eq!(state.len(), dim);
+        }
+        // the expectation over the level against the dense eigenvectors
+        let reference = block.clone();
+        let dense_op = op
+            .assemble_projected(space, &reference, &reference, 0.0)
+            .expect("dense");
+        let mut average = Complex::ZERO;
+        for &k in &of_the_level {
+            let v: Vec<Complex> = (0..dim)
+                .map(|r| dense.blocks()[0].evecs.get(r, k))
+                .collect();
+            average += quadratic(&dense_op, &v);
+        }
+        let average = average.scale(1.0 / of_the_level.len() as f64);
+        let value = low.expectation(&level, op).expect("expectation");
+        assert!(
+            (value - average).abs() <= 1e-10 * (1.0 + average.abs()),
+            "{value} against {average}"
+        );
+        let BlockBasis::Projected(projection) = block else {
+            panic!("a structured block");
+        };
+        assert!(
+            projection.dense.get().is_none(),
+            "the dense form was generated"
+        );
+    }
+
+    /// The full thermal enumeration of a small structured `block` and
+    /// the dense `ThermalState`: the expectations of the Hamiltonian and
+    /// of the `op` agree within `1e-12`.
+    fn check_thermal(space: &Space, h: &Expr, block: &BlockBasis, op: &Expr) {
+        let dim = block.len();
+        let full = diagonalize_thermal(
+            h,
+            space,
+            from_ref(block),
+            5.0,
+            0.0,
+            dim,
+            &EigensolverOpts::default(),
+        )
+        .expect("thermal");
+        assert_eq!(full.blocks[0].evals.len(), dim);
+        let state = ThermalState::new(dense_spectrum(h, space, block), 5.0).expect("state");
+        for expr in [h, op] {
+            let a = full.expectation(expr).expect("expectation");
+            let b = state.expectation(expr).expect("expectation");
+            assert!((a - b).abs() <= 1e-12 * (1.0 + b.abs()), "{a} against {b}");
+        }
+    }
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the
     /// closed forms.
@@ -395,52 +543,6 @@ mod tests {
         let physical =
             state.shifted_partition_function() * (-state.beta() * state.energy_min()).exp();
         assert!((physical - (1.0 + 1.0f64.exp())).abs() < 1e-13);
-    }
-
-    /// A spectrum without any state has no thermal state: `Z` would
-    /// vanish and every expectation value would be undefined.
-    #[test]
-    fn an_empty_spectrum_is_rejected() {
-        let (space, h) = hubbard(1, 0.0, 1.0, 0.0);
-        let diag =
-            diagonalize(&h, &space, &[], &DiagonalizationOpts::default()).expect("no blocks");
-        let err = ThermalState::new(diag, 1.0).expect_err("no state");
-        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-    }
-
-    /// `expectation_matrix` agrees with the expression of the same
-    /// matrix and with a direct contraction, for Hermitian and
-    /// non-symmetric matrices.
-    #[test]
-    fn expectation_matrix_contractions() {
-        let mut rng = Xorshift64::new(21);
-        let (space, h) = hubbard(2, 0.5, 1.0, 0.5);
-        let all = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
-        let n = all.len();
-        let diag =
-            diagonalize(&h, &space, from_ref(&all), &DiagonalizationOpts::default()).expect("diag");
-        let state = ThermalState::new(diag, 3.0).expect("thermal");
-        let a = hermitian(n, false, &mut rng);
-        let via_matrix = state.expectation_matrix(&all, &a).expect("matrix");
-        let via_expr = state
-            .expectation(&Expr::from_dense_matrix(&space, all.sector(), &a).expect("import"))
-            .expect("expr");
-        assert!((via_matrix - via_expr).abs() < 1e-13);
-
-        let mut asym = DenseMat::zeros(n);
-        for i in 0..n {
-            for j in 0..n {
-                asym.set(i, j, Complex::from(rng.next_f64() - 0.5));
-            }
-        }
-        let v = &state.diagonalized().blocks()[0].evecs;
-        let rotated = v.adjoint().matmul(&asym).matmul(v);
-        let mut direct = Complex::ZERO;
-        for (k, w) in state.weights(0).iter().enumerate() {
-            direct += rotated.get(k, k).scale(*w);
-        }
-        direct = direct.scale(1.0 / state.shifted_partition_function());
-        assert!((state.expectation_matrix(&all, &asym).expect("matrix") - direct).abs() < 1e-13);
     }
 
     /// The occupied level alone has no intermediate vacuum in the
@@ -523,6 +625,41 @@ mod tests {
         }
         let total: f64 = (0..4).map(|k| state.n(ids[k]).expect("n")).sum();
         assert!((rho[0].re + rho[3].re - total / 2.0).abs() < 1e-13);
+    }
+
+    /// `expectation_matrix` agrees with the expression of the same
+    /// matrix and with a direct contraction, for Hermitian and
+    /// non-symmetric matrices.
+    #[test]
+    fn expectation_matrix_contractions() {
+        let mut rng = Xorshift64::new(21);
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.5);
+        let all = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let n = all.len();
+        let diag =
+            diagonalize(&h, &space, from_ref(&all), &DiagonalizationOpts::default()).expect("diag");
+        let state = ThermalState::new(diag, 3.0).expect("thermal");
+        let a = hermitian(n, false, &mut rng);
+        let via_matrix = state.expectation_matrix(&all, &a).expect("matrix");
+        let via_expr = state
+            .expectation(&Expr::from_dense_matrix(&space, all.sector(), &a).expect("import"))
+            .expect("expr");
+        assert!((via_matrix - via_expr).abs() < 1e-13);
+
+        let mut asym = DenseMat::zeros(n);
+        for i in 0..n {
+            for j in 0..n {
+                asym.set(i, j, Complex::from(rng.next_f64() - 0.5));
+            }
+        }
+        let v = &state.diagonalized().blocks()[0].evecs;
+        let rotated = v.adjoint().matmul(&asym).matmul(v);
+        let mut direct = Complex::ZERO;
+        for (k, w) in state.weights(0).iter().enumerate() {
+            direct += rotated.get(k, k).scale(*w);
+        }
+        direct = direct.scale(1.0 / state.shifted_partition_function());
+        assert!((state.expectation_matrix(&all, &asym).expect("matrix") - direct).abs() < 1e-13);
     }
 
     /// `expectation` is `sum_n w_n (V^dag T^dag O T V)_nn / Z_shift`
@@ -638,87 +775,6 @@ mod tests {
         }
     }
 
-    /// The Hubbard atom at `beta = 20`, half filled with `U = 3`: the
-    /// empty and the doubly occupied states carry `e^{-30}` each, the
-    /// cutoff `1e-6` masks them and reports their weight to rounding; the
-    /// error of a linear expectation value stays below `omitted` times
-    /// the largest diagonal element of the operator.
-    #[test]
-    fn the_atom_at_low_temperature() {
-        let (u, mu, beta) = (3.0, 1.5, 20.0);
-        let (space, h, up, _) = atom(u, mu);
-        let state = thermal(&h, &space, beta);
-        let cut = state.clone().truncate(1e-6).expect("truncate");
-        let tiny = (-30f64).exp();
-        let analytic = 2.0 * tiny / (2.0 + 2.0 * tiny);
-        assert!(
-            (cut.omitted - analytic).abs() <= 1e-16 * analytic,
-            "{} vs {analytic}",
-            cut.omitted
-        );
-        let number = Expr::new(Complex::ONE, vec![Elem::Number(up)]);
-        let error = (cut.state.expectation(&number).expect("<n>")
-            - state.expectation(&number).expect("<n>"))
-        .abs();
-        assert!(
-            error <= cut.omitted * (1.0 + 1e-15),
-            "{error} vs {}",
-            cut.omitted
-        );
-        // the empty and the doubly occupied states alone are masked
-        let masked: usize = (0..cut.state.diagonalized().blocks().len())
-            .map(|b| cut.state.mask(b).iter().filter(|&&m| m).count())
-            .sum();
-        assert_eq!(masked, 2);
-        // the reduced density matrix carries the trace that is left
-        let reduced = reduced_thermal(from_ref(&up), &cut.state).expect("reduced");
-        let trace: Complex = (0..reduced.nrows())
-            .map(|i| reduced.get(i, i))
-            .fold(Complex::ZERO, |sum, z| sum + z);
-        assert!(
-            (trace - Complex::from(1.0 - cut.omitted)).abs() < 1e-12,
-            "{trace}"
-        );
-    }
-
-    /// The closed forms of the Hubbard atom `(u, mu)` at `beta`:
-    /// `Z`, `<H>`, `C`, `S` and `F`.
-    fn closed_forms(u: f64, mu: f64, beta: f64) -> (f64, f64, f64, f64, f64) {
-        // the empty state at 0, two states at -mu, one at U - 2 mu
-        let single = (beta * mu).exp();
-        let double = (beta * (2.0 * mu - u)).exp();
-        let z = 1.0 + 2.0 * single + double;
-        let energy = (-2.0 * mu * single + (u - 2.0 * mu) * double) / z;
-        let second = (2.0 * mu * mu * single + (u - 2.0 * mu).powi(2) * double) / z;
-        (
-            z,
-            energy,
-            beta * beta * (second - energy * energy),
-            z.ln() + beta * energy,
-            -z.ln() / beta,
-        )
-    }
-
-    /// The thermodynamic quantities of the Hubbard atom are the closed
-    /// forms within `1e-12` over a range of temperatures.
-    #[test]
-    fn the_thermodynamic_potentials_of_the_hubbard_atom() {
-        let (u, mu) = (1.7, 0.6);
-        let (space, h) = hubbard(1, 0.0, u, mu);
-        for beta in [0.05, 0.3, 1.0, 4.0, 20.0] {
-            let state = thermal(&h, &space, beta);
-            let (z, energy, heat, entropy, free) = closed_forms(u, mu, beta);
-            assert!(
-                (state.ln_partition_function() - z.ln()).abs() < 1e-12,
-                "ln Z at beta {beta}"
-            );
-            assert!((state.energy() - energy).abs() < 1e-12, "beta {beta}");
-            assert!((state.heat_capacity() - heat).abs() < 1e-12, "beta {beta}");
-            assert!((state.entropy() - entropy).abs() < 1e-12, "beta {beta}");
-            assert!((state.free_energy().expect("free") - free).abs() < 1e-12);
-        }
-    }
-
     /// The entropy is `ln 2` on the twofold ground state of the atom at
     /// `mu = 0.6` and zero on the unique singlet ground state of the
     /// half-filled dimer, `ln dim` at `beta = 0` where the heat
@@ -763,133 +819,15 @@ mod tests {
         assert!((-z.ln() / beta - free).abs() < 1e-12);
     }
 
-    /// `<v|a|v>` for the dense `a` and the vector `v`.
-    fn quadratic(a: &DenseMat, v: &[Complex]) -> Complex {
-        (0..a.nrows())
-            .map(|r| v[r].conj() * (0..a.ncols()).map(|c| a.get(r, c) * v[c]).sum::<Complex>())
-            .sum()
-    }
-
-    /// The structured `block` of `h` through `diagonalize_lowest`,
-    /// `diagonalize_thermal` and `ground_level`: the two lowest
-    /// eigenpairs are those of the dense spectrum within `1e-10` (a
-    /// search gives one Ritz vector per distinct eigenvalue at least, a
-    /// degenerate partner may come with it or from `ground_level`), and
-    /// so are the three states the thermal enumeration keeps, degenerate
-    /// partners included; the ground level
-    /// returns vectors of the dimension of the block and as many
-    /// partners as the dense spectrum counts, the expectation of the
-    /// `op` over the level is the one of the dense eigenvectors within
-    /// `1e-10`, and the dense form of the block was never generated.
-    fn check_entries(space: &Space, h: &Expr, block: &BlockBasis, op: &Expr) {
-        let dim = block.len();
-        let dense = dense_spectrum(h, space, block);
-        let expected = &dense.blocks()[0].evals;
-        assert_eq!(dense.blocks()[0].evecs.nrows(), dim);
-        let opts = EigensolverOpts {
-            n_eigen: 2,
-            ..EigensolverOpts::default()
-        };
-        let low = diagonalize_lowest(h, space, from_ref(block), &opts).expect("lowest");
-        let found = &low.blocks[0];
-        assert_eq!(found.evals.len(), 2);
-        assert_eq!(found.evecs[0].len(), dim);
-        agree_lowest("the lowest", &found.evals, expected, 1e-10);
-        for (e, r) in found.evals.iter().zip(&found.residuals) {
-            assert!(*r <= 1e-10 * (1.0 + e.abs()), "the residual {r}");
-        }
-        let thermal =
-            diagonalize_thermal(h, space, from_ref(block), 5.0, 1e-8, 3, &opts).expect("thermal");
-        let kept = &thermal.blocks[0];
-        assert!(
-            !kept.evals.is_empty() && kept.evals.len() <= 3,
-            "{} states kept",
-            kept.evals.len()
-        );
-        assert_eq!(kept.evecs[0].len(), dim);
-        agree_within(
-            "the thermal states",
-            &kept.evals,
-            &expected[..kept.evals.len()],
-            1e-10,
-        );
-        // the ground level and its partners
-        let level = low.ground_level(h, 1e-8).expect("level");
-        let width = 1e-8 * (1.0 + level.energy.abs());
-        let of_the_level: Vec<usize> = (0..expected.len())
-            .filter(|&k| (expected[k] - level.energy).abs() <= width)
-            .collect();
-        assert_eq!(
-            level.states.len(),
-            of_the_level.len(),
-            "the partners of the level"
-        );
-        for (_, state) in &level.states {
-            assert_eq!(state.len(), dim);
-        }
-        // the expectation over the level against the dense eigenvectors
-        let reference = block.clone();
-        let dense_op = op
-            .assemble_projected(space, &reference, &reference, 0.0)
-            .expect("dense");
-        let mut average = Complex::ZERO;
-        for &k in &of_the_level {
-            let v: Vec<Complex> = (0..dim)
-                .map(|r| dense.blocks()[0].evecs.get(r, k))
-                .collect();
-            average += quadratic(&dense_op, &v);
-        }
-        let average = average.scale(1.0 / of_the_level.len() as f64);
-        let value = low.expectation(&level, op).expect("expectation");
-        assert!(
-            (value - average).abs() <= 1e-10 * (1.0 + average.abs()),
-            "{value} against {average}"
-        );
-        let BlockBasis::Projected(projection) = block else {
-            panic!("a structured block");
-        };
-        assert!(
-            projection.dense.get().is_none(),
-            "the dense form was generated"
-        );
-    }
-
-    /// The full thermal enumeration of a small structured `block` and
-    /// the dense `ThermalState`: the expectations of the Hamiltonian and
-    /// of the `op` agree within `1e-12`.
-    fn check_thermal(space: &Space, h: &Expr, block: &BlockBasis, op: &Expr) {
-        let dim = block.len();
-        let full = diagonalize_thermal(
-            h,
-            space,
-            from_ref(block),
-            5.0,
-            0.0,
-            dim,
-            &EigensolverOpts::default(),
-        )
-        .expect("thermal");
-        assert_eq!(full.blocks[0].evals.len(), dim);
-        let state = ThermalState::new(dense_spectrum(h, space, block), 5.0).expect("state");
-        for expr in [h, op] {
-            let a = full.expectation(expr).expect("expectation");
-            let b = state.expectation(expr).expect("expectation");
-            assert!((a - b).abs() <= 1e-12 * (1.0 + b.abs()), "{a} against {b}");
-        }
-    }
-
-    /// The largest `|<n|O|n>|` over the eigenstates of the dense `spectrum`.
-    fn peak(op: &Expr, space: &Space, spectrum: &Diagonalized) -> f64 {
-        let mut peak = 0.0f64;
-        for block in spectrum.blocks().iter() {
-            let sector = block.basis.sector();
-            let dense = op.assemble(space, sector, sector, 0.0).expect("assemble");
-            let values = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
-            for n in 0..values.nrows() {
-                peak = peak.max(values.get(n, n).abs());
-            }
-        }
-        peak
+    /// A spectrum without any state has no thermal state: `Z` would
+    /// vanish and every expectation value would be undefined.
+    #[test]
+    fn an_empty_spectrum_is_rejected() {
+        let (space, h) = hubbard(1, 0.0, 1.0, 0.0);
+        let diag =
+            diagonalize(&h, &space, &[], &DiagonalizationOpts::default()).expect("no blocks");
+        let err = ThermalState::new(diag, 1.0).expect_err("no state");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
     }
 
     /// The dimer has a unique ground state: its level holds one state,
@@ -924,6 +862,69 @@ mod tests {
         );
         let value = partial.expectation(&level, &pair).expect("expectation");
         assert!((value - Complex::from(d)).abs() < 1e-12, "{value} vs {d}");
+    }
+
+    /// The Hubbard atom at `beta = 20`, half filled with `U = 3`: the
+    /// empty and the doubly occupied states carry `e^{-30}` each, the
+    /// cutoff `1e-6` masks them and reports their weight to rounding; the
+    /// error of a linear expectation value stays below `omitted` times
+    /// the largest diagonal element of the operator.
+    #[test]
+    fn the_atom_at_low_temperature() {
+        let (u, mu, beta) = (3.0, 1.5, 20.0);
+        let (space, h, up, _) = atom(u, mu);
+        let state = thermal(&h, &space, beta);
+        let cut = state.clone().truncate(1e-6).expect("truncate");
+        let tiny = (-30f64).exp();
+        let analytic = 2.0 * tiny / (2.0 + 2.0 * tiny);
+        assert!(
+            (cut.omitted - analytic).abs() <= 1e-16 * analytic,
+            "{} vs {analytic}",
+            cut.omitted
+        );
+        let number = Expr::new(Complex::ONE, vec![Elem::Number(up)]);
+        let error = (cut.state.expectation(&number).expect("<n>")
+            - state.expectation(&number).expect("<n>"))
+        .abs();
+        assert!(
+            error <= cut.omitted * (1.0 + 1e-15),
+            "{error} vs {}",
+            cut.omitted
+        );
+        // the empty and the doubly occupied states alone are masked
+        let masked: usize = (0..cut.state.diagonalized().blocks().len())
+            .map(|b| cut.state.mask(b).iter().filter(|&&m| m).count())
+            .sum();
+        assert_eq!(masked, 2);
+        // the reduced density matrix carries the trace that is left
+        let reduced = reduced_thermal(from_ref(&up), &cut.state).expect("reduced");
+        let trace: Complex = (0..reduced.nrows())
+            .map(|i| reduced.get(i, i))
+            .fold(Complex::ZERO, |sum, z| sum + z);
+        assert!(
+            (trace - Complex::from(1.0 - cut.omitted)).abs() < 1e-12,
+            "{trace}"
+        );
+    }
+
+    /// The thermodynamic quantities of the Hubbard atom are the closed
+    /// forms within `1e-12` over a range of temperatures.
+    #[test]
+    fn the_thermodynamic_potentials_of_the_hubbard_atom() {
+        let (u, mu) = (1.7, 0.6);
+        let (space, h) = hubbard(1, 0.0, u, mu);
+        for beta in [0.05, 0.3, 1.0, 4.0, 20.0] {
+            let state = thermal(&h, &space, beta);
+            let (z, energy, heat, entropy, free) = closed_forms(u, mu, beta);
+            assert!(
+                (state.ln_partition_function() - z.ln()).abs() < 1e-12,
+                "ln Z at beta {beta}"
+            );
+            assert!((state.energy() - energy).abs() < 1e-12, "beta {beta}");
+            assert!((state.heat_capacity() - heat).abs() < 1e-12, "beta {beta}");
+            assert!((state.entropy() - entropy).abs() < 1e-12, "beta {beta}");
+            assert!((state.free_energy().expect("free") - free).abs() < 1e-12);
+        }
     }
 
     /// The structured blocks of the 6-site Hubbard ring near half

@@ -1,5 +1,5 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/thermal/operators.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : building the operators of a sampled block
@@ -33,6 +33,7 @@ pub(super) struct BlockOperators<'a> {
     /// Bytes of the observables charged to what the call holds.
     ops_resident: usize,
 }
+
 impl BlockOperators<'_> {
     /// The Hamiltonian `h`, then the `observables`, each built within
     /// what the call `held` holds already against the `limits`; the
