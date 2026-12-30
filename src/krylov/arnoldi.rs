@@ -264,8 +264,28 @@ mod tests {
     use super::super::shifted::{ArnoldiOpts, ArnoldiResolvent};
 
     use super::super::shifted::arnoldi_resolvent;
-    use crate::krylov::tridiagonalize;
-    use crate::testing::{hermitian, near, product_by, random, spectral};
+        use crate::dense::eigh;
+        use crate::krylov::tridiagonalize;
+        use crate::testing::{hermitian, near, product_by, random};
+
+    /// `(z - a)^-1 b` by the spectral decomposition, `a` Hermitian.
+    pub(crate) fn spectral(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
+        let (values, vectors) = eigh(a).expect("eigh");
+        let n = a.nrows();
+        let mut x = vec![Complex::ZERO; n];
+        for (k, &value) in values.iter().enumerate() {
+            let overlap: Complex = b
+                .iter()
+                .enumerate()
+                .map(|(i, &b_i)| vectors.get(i, k).conj() * b_i)
+                .sum();
+            let weight = overlap / (z - Complex::from(value));
+            for (i, x_i) in x.iter_mut().enumerate() {
+                *x_i += weight * vectors.get(i, k);
+            }
+        }
+        x
+    }
 
     /// `x` of `(z - a) x = b` by the LU decomposition with partial
     /// pivoting, a way apart from the elimination of the module: the

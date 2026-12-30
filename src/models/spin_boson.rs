@@ -92,7 +92,7 @@ mod tests {
     use crate::hilbert::Sector;
 
     use crate::dense::eigh;
-    use crate::testing::{agree, block_spectrum};
+    use crate::testing::{agree, spectrum};
 
     /// The eigenvalues of the dense matrix of the spin-boson model built
     /// from the boson matrix elements `b |n> = sqrt(n) |n - 1>`, a block
@@ -161,10 +161,7 @@ mod tests {
                 })
                 .expect("model");
                 let sector = Sector::new(&model.space, &[]).expect("sector");
-                let found = block_spectrum(
-                    &model.hamiltonian,
-                    &model.space,
-                    &[BlockBasis::Fock(sector)],
+                let found = spectrum(&model, &[BlockBasis::Fock(sector)],
                 );
                 let expected = reference(spin, n_max, &omega, &lambda);
                 assert_eq!(found.len(), expected.len());

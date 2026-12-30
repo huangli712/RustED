@@ -186,15 +186,12 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::hilbert::{Charge, Sector};
 
-    use crate::testing::{agree, block_spectrum, deviation, hamiltonian_block};
+    use crate::testing::{agree, deviation, hamiltonian_block, spectrum};
 
     /// The sorted eigenvalues of the Hamiltonian of the `model` in the
     /// sector of the `charges`.
     fn sector_spectrum(model: &Model, charges: &[Charge]) -> Vec<f64> {
-        block_spectrum(
-            &model.hamiltonian,
-            &model.space,
-            &[BlockBasis::Fock(
+        spectrum(&model, &[BlockBasis::Fock(
                 Sector::new(&model.space, charges).expect("sector"),
             )],
         )
@@ -326,10 +323,7 @@ mod tests {
         }
         expected.sort_by(f64::total_cmp);
         let sector = Sector::new(&model.space, &[]).expect("sector");
-        let found = block_spectrum(
-            &model.hamiltonian,
-            &model.space,
-            &[BlockBasis::Fock(sector)],
+        let found = spectrum(&model, &[BlockBasis::Fock(sector)],
         );
         assert_eq!(found.len(), 128);
         assert!(agree(&found, &expected, 1e-12), "{found:?}");
