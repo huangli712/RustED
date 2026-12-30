@@ -7,10 +7,10 @@
 //
 
 mod angular;
-mod core_hole;
 mod curves;
 mod emission;
 mod geometry;
+mod hole;
 mod lines;
 mod operators;
 mod rixs;

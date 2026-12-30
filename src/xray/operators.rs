@@ -8,6 +8,8 @@
 
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
+use std::array::from_fn;
+
 use fir::complex::Complex;
 
 use fir::geometry::{cross, dot, is_unit, transverse};
@@ -69,7 +71,7 @@ fn incoming_channels(
             let (first, second) = transverse(*axis);
             let h = f64::from(*handedness);
             (
-                vec![std::array::from_fn(|i| {
+                vec![from_fn(|i| {
                     Complex::new(first[i], h * second[i]).scale(FRAC_1_SQRT_2)
                 })],
                 *axis,
@@ -203,7 +205,7 @@ pub(super) fn outgoing_channels(
     }
     let sigma = cross(incoming, reference);
     let (sin, cos) = geometry.angle.sin_cos();
-    let direction = std::array::from_fn(|i| cos * incoming[i] + sin * reference[i]);
+    let direction = from_fn(|i| cos * incoming[i] + sin * reference[i]);
     let pi = cross(direction, sigma);
     let polarizations = match geometry.analysis {
         PolarizationAnalyzer::Sigma => vec![complex(sigma)],
@@ -214,7 +216,7 @@ pub(super) fn outgoing_channels(
                 return Err(refuse("the handedness is `+1` or `-1`"));
             }
             // `(sigma + i h pi) / sqrt(2)`, the frame being right-handed
-            vec![std::array::from_fn(|i| {
+            vec![from_fn(|i| {
                 Complex::new(sigma[i], f64::from(handedness) * pi[i]).scale(FRAC_1_SQRT_2)
             })]
         }

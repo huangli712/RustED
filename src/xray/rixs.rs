@@ -17,9 +17,9 @@ use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
 use crate::xray::LineWidth;
-use crate::xray::core_hole::CoreHolePath;
 use crate::xray::curves::SpectralCurve2D;
 use crate::xray::emission::Emission;
+use crate::xray::hole::CoreHolePath;
 use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
@@ -431,6 +431,8 @@ mod tests {
     use super::*;
 
     use std::f64::consts::{FRAC_1_SQRT_2, PI};
+
+    use std::slice::from_ref;
 
     use fir::math::{lorentzian, stepped_grid, trapezoid};
 
@@ -1106,13 +1108,11 @@ mod tests {
         let (ground, excited) = (ground(&space), excited(&space));
         let opts = DiagonalizationOpts::default();
         let initial = ThermalState::new(
-            diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
-                .expect("initial"),
+            diagonalize(&h, &space, &blocks(from_ref(&ground)), &opts).expect("initial"),
             5.0,
         )
         .expect("state");
-        let hole =
-            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let hole = diagonalize(&h, &space, &blocks(from_ref(&excited)), &opts).expect("hole");
         for broadening in [Broadening::Lorentzian(0.15), Broadening::Gaussian(0.1)] {
             let opts = options(broadening);
             let found = spectrum(&initial, &hole, &opts);
@@ -1135,8 +1135,7 @@ mod tests {
         let (space, h) = atom(4.0, 0.7);
         let (ground, excited) = (ground(&space), excited(&space));
         let opts = DiagonalizationOpts::default();
-        let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
-            .expect("initial");
+        let first = diagonalize(&h, &space, &blocks(from_ref(&ground)), &opts).expect("initial");
         // the six states with one core hole in three blocks, the pair
         // `1001` and `0110` the empty valence orbital reaches split over
         // the first two
@@ -1146,8 +1145,7 @@ mod tests {
         ];
         assert_eq!(split[0].len() + split[1].len(), excited.len());
         let hole = diagonalize(&h, &space, &blocks(&split), &opts).expect("hole");
-        let whole =
-            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let whole = diagonalize(&h, &space, &blocks(from_ref(&excited)), &opts).expect("hole");
         let initial = ThermalState::new(first.clone(), 5.0).expect("state");
         let z = initial.shifted_partition_function();
         let rho = first
@@ -1192,8 +1190,7 @@ mod tests {
         )
         .expect("initial");
         let excited = Sector::from_states(&space, vec![0b011]).expect("sector");
-        let hole =
-            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let hole = diagonalize(&h, &space, &blocks(from_ref(&excited)), &opts).expect("hole");
         let initial = ThermalState::new(first, 60.0)
             .expect("state")
             .truncate(1e-12)
@@ -1219,7 +1216,7 @@ mod tests {
             &initial,
             &h,
             &space,
-            &blocks(std::slice::from_ref(&excited)),
+            &blocks(from_ref(&excited)),
             &d_in,
             &d_in.dagger(),
             &table,
@@ -1324,8 +1321,7 @@ mod tests {
         )
         .expect("initial");
         let initial = ThermalState::new(first, 5.0).expect("state");
-        let hole =
-            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let hole = diagonalize(&h, &space, &blocks(from_ref(&excited)), &opts).expect("hole");
         // `2001` losses by `0.005` from `-4` to `6`: the lines at
         // `-0.7`, `0` and `3.3`, ten points per standard deviation
         let opts = RixsOpts {
@@ -1526,7 +1522,7 @@ mod tests {
             &initial,
             &h,
             &space,
-            std::slice::from_ref(&void),
+            from_ref(&void),
             &d_in,
             &d_out,
             &rixs_opts,

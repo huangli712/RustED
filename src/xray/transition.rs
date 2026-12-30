@@ -193,6 +193,9 @@ mod tests {
 
     use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI};
 
+    use std::array::from_fn;
+    use std::slice::from_ref;
+
     use fir::complex::Complex;
 
     use fir::geometry::is_unit;
@@ -1351,10 +1354,7 @@ mod tests {
                     for (w, p) in whole.iter().zip(&selected) {
                         for (v, row) in p.iter().enumerate() {
                             let of_the_shell = &w[2 * harmonics[v / 2] + v % 2];
-                            let gap = distance(
-                                std::slice::from_ref(row),
-                                std::slice::from_ref(of_the_shell),
-                            );
+                            let gap = distance(from_ref(row), from_ref(of_the_shell));
                             assert!(
                                 gap <= 1e-12,
                                 "{kind:?}, {name}, {light:?}: the row {v} by {gap:e}"
@@ -1580,7 +1580,7 @@ mod tests {
     /// zero.
     fn real_linear(v: [Complex; 3]) -> [f64; 3] {
         assert!(v.iter().all(|x| x.im == 0.0), "{v:?}");
-        std::array::from_fn(|i| v[i].re)
+        from_fn(|i| v[i].re)
     }
 
     /// The ion of `testing::ion` ready for its RIXS spectrum: the
@@ -1688,8 +1688,7 @@ mod tests {
                     .expect("pi");
             let (a, b) = (real_linear(sigma), real_linear(pi[0]));
             let h = f64::from(handedness);
-            let epsilon =
-                std::array::from_fn(|i| Complex::new(a[i], h * b[i]).scale(FRAC_1_SQRT_2));
+            let epsilon = from_fn(|i| Complex::new(a[i], h * b[i]).scale(FRAC_1_SQRT_2));
             let (lc, lv, harmonics) = shells(&space, &transition).expect("shells");
             let expected_operator = absorption(&transition, lc, lv, &harmonics, epsilon, direction);
             let expected = matrix(&space, &transition, &expected_operator);

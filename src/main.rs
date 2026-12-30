@@ -15,6 +15,8 @@ mod cli;
 
 use std::process::ExitCode;
 
+use std::env::args;
+
 /// The commands of the executable, each with the line about it.
 const COMMANDS: &[(&str, &str)] = &[
     ("dmft", "the dynamical mean-field loop of the Bethe lattice"),
@@ -49,7 +51,7 @@ fn usage() -> String {
 }
 
 fn main() -> ExitCode {
-    let mut words = std::env::args().skip(1);
+    let mut words = args().skip(1);
     let Some(command) = words.next() else {
         print!("{}", usage());
         return ExitCode::from(2);

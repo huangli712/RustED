@@ -20,8 +20,8 @@ use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
 use crate::xray::LineWidth;
-use crate::xray::core_hole::CoreHolePath;
 use crate::xray::curves::SpectralCurve;
+use crate::xray::hole::CoreHolePath;
 use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
@@ -290,6 +290,9 @@ mod tests {
     use super::*;
 
     use std::f64::consts::PI;
+
+    use std::array::from_fn;
+    use std::slice::from_ref;
 
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
@@ -870,8 +873,7 @@ mod tests {
         )
         .expect("initial");
         let excited = Sector::from_states(&space, vec![0b001, 0b010]).expect("sector");
-        let hole =
-            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let hole = diagonalize(&h, &space, &blocks(from_ref(&excited)), &opts).expect("hole");
         let initial = ThermalState::new(first, 1.0).expect("state");
         let d = excitation(0, 2) + excitation(1, 2);
         // the lines at `edge - 1 + 5 = 1` and `edge + 1 + 5 = 3`
@@ -969,7 +971,7 @@ mod tests {
         let table = opts
             .clone()
             .with_width(LineWidth::AtObservationFrequency(vec![(0.0, 0.1)]));
-        let blocks = blocks(std::slice::from_ref(&excited));
+        let blocks = blocks(from_ref(&excited));
         assert!(
             xas_lanczos(
                 &initial,
@@ -1054,8 +1056,7 @@ mod tests {
     fn a_thermal_density_matrix_is_the_thermal_spectrum() {
         let (space, h, ground, excited) = atom(4.0, 0.7);
         let opts = DiagonalizationOpts::default();
-        let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
-            .expect("initial");
+        let first = diagonalize(&h, &space, &blocks(from_ref(&ground)), &opts).expect("initial");
         let state = ThermalState::new(first, 5.0).expect("state");
         let hole = diagonalize(&h, &space, &blocks(&[excited]), &opts).expect("hole");
         let d = absorption();
@@ -1131,10 +1132,8 @@ mod tests {
     fn a_pure_ground_state_is_the_zero_temperature_spectrum() {
         let (space, h, ground, excited) = atom(4.0, 0.7);
         let opts = DiagonalizationOpts::default();
-        let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
-            .expect("initial");
-        let hole =
-            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let first = diagonalize(&h, &space, &blocks(from_ref(&ground)), &opts).expect("initial");
+        let hole = diagonalize(&h, &space, &blocks(from_ref(&excited)), &opts).expect("hole");
         let rho =
             TransientState::new(first, vec![diagonal(&[1.0, 0.0, 0.0, 0.0])]).expect("transient");
         let d = absorption();
@@ -1271,8 +1270,8 @@ mod tests {
         // the matrix of the coherences `rho_{m m'}(t)`, with or without
         // the off-diagonal ones
         let coherences = |diagonal_only: bool| -> [[Complex; 2]; 2] {
-            std::array::from_fn(|m| {
-                std::array::from_fn(|n| {
+            from_fn(|m| {
+                from_fn(|n| {
                     if diagonal_only && m != n {
                         Complex::ZERO
                     } else {
@@ -1375,8 +1374,7 @@ mod tests {
     fn a_density_matrix_must_be_hermitian_and_positive() {
         let (space, h, ground, _) = atom(4.0, 0.7);
         let opts = DiagonalizationOpts::default();
-        let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
-            .expect("initial");
+        let first = diagonalize(&h, &space, &blocks(from_ref(&ground)), &opts).expect("initial");
         let refused = |rho: Vec<DenseMat>| {
             matches!(
                 TransientState::new(first.clone(), rho),
@@ -1534,7 +1532,7 @@ mod tests {
             &initial,
             &h,
             &space,
-            std::slice::from_ref(&void),
+            from_ref(&void),
             &d_in,
             &xas_opts,
             &ResolventOpts {

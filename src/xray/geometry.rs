@@ -5,6 +5,8 @@
 // Purpose : X-ray light, scattering geometry and rotations into the local frame
 //
 
+use std::array::from_fn;
+
 use fir::complex::Complex;
 
 use fir::geometry::{cross, dot, is_unit, norm, transverse};
@@ -160,7 +162,7 @@ pub fn rotation_from_axes(x_axis: [f64; 3], y_axis: [f64; 3]) -> Result<FrameRot
     }
     let first = x_axis.map(|x| x / length);
     let offset = dot(first, y_axis);
-    let second = std::array::from_fn(|i| y_axis[i] - offset * first[i]);
+    let second = from_fn(|i| y_axis[i] - offset * first[i]);
     let length = norm(second);
     if !length.is_finite() || length <= 1e-12 * norm(y_axis) {
         return Err(refuse(
@@ -169,7 +171,7 @@ pub fn rotation_from_axes(x_axis: [f64; 3], y_axis: [f64; 3]) -> Result<FrameRot
     }
     let second = second.map(|x| x / length);
     let third = cross(first, second);
-    Ok(std::array::from_fn(|i| [first[i], second[i], third[i]]))
+    Ok(from_fn(|i| [first[i], second[i], third[i]]))
 }
 
 /// The rotation of the Euler angles `alpha`, `beta` and `gamma` in the
@@ -243,7 +245,7 @@ pub fn rotated_scattering(
     let first = plane_reference(light, incoming);
     let second = cross(incoming, first);
     let (sin, cos) = geometry.azimuth.sin_cos();
-    let reference = std::array::from_fn(|i| cos * first[i] + sin * second[i]);
+    let reference = from_fn(|i| cos * first[i] + sin * second[i]);
     let (light, _) = rotated_light(light, None, r)?;
     let (incoming, reference) = (local(r, incoming), local(r, reference));
     let azimuth = match light {
@@ -286,21 +288,21 @@ pub(super) fn plane_reference(light: &IncidentLight, incoming: [f64; 3]) -> [f64
 /// The vector `v` of the laboratory in the frame of the local axes,
 /// `r^T v`.
 fn local(r: &FrameRotation, v: [f64; 3]) -> [f64; 3] {
-    std::array::from_fn(|j| (0..3).map(|i| r[i][j] * v[i]).sum())
+    from_fn(|j| (0..3).map(|i| r[i][j] * v[i]).sum())
 }
 
 /// The product of two matrices.
 fn times(a: &FrameRotation, b: &FrameRotation) -> FrameRotation {
-    std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
+    from_fn(|i| from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
 }
 
 /// The matrix is a rotation: its columns are of unit length and
 /// orthogonal, of determinant `1`, within the tolerance.
 fn check(r: &FrameRotation, caller: &str) -> Result<(), Error> {
     let (a, b, c) = (
-        std::array::from_fn(|i| r[i][0]),
-        std::array::from_fn(|i| r[i][1]),
-        std::array::from_fn(|i| r[i][2]),
+        from_fn(|i| r[i][0]),
+        from_fn(|i| r[i][1]),
+        from_fn(|i| r[i][2]),
     );
     let orthogonal = [(a, b), (a, c), (b, c)]
         .iter()
@@ -322,6 +324,9 @@ fn check(r: &FrameRotation, caller: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::FRAC_PI_2;
+
+    use std::array::from_fn;
 
     use fir::testing::is_close;
 
@@ -331,20 +336,20 @@ mod tests {
 
     /// The real part of a polarization.
     fn real_parts(v: [Complex; 3]) -> [f64; 3] {
-        std::array::from_fn(|i| v[i].re)
+        from_fn(|i| v[i].re)
     }
 
     /// The imaginary part of a polarization.
     fn imaginary_parts(v: [Complex; 3]) -> [f64; 3] {
-        std::array::from_fn(|i| v[i].im)
+        from_fn(|i| v[i].im)
     }
 
     /// The columns of the matrix, its local axes in the laboratory.
     fn columns(r: &FrameRotation) -> ([f64; 3], [f64; 3], [f64; 3]) {
         (
-            std::array::from_fn(|i| r[i][0]),
-            std::array::from_fn(|i| r[i][1]),
-            std::array::from_fn(|i| r[i][2]),
+            from_fn(|i| r[i][0]),
+            from_fn(|i| r[i][1]),
+            from_fn(|i| r[i][2]),
         )
     }
 
@@ -427,7 +432,7 @@ mod tests {
             near(c, z);
         }
 
-        let r = rotation_zyz(0.0, std::f64::consts::FRAC_PI_2, 0.0);
+        let r = rotation_zyz(0.0, FRAC_PI_2, 0.0);
         near(local(&r, [1.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
         near(local(&r, [0.0, 1.0, 0.0]), [0.0, 1.0, 0.0]);
         near(local(&r, [0.0, 0.0, 1.0]), [-1.0, 0.0, 0.0]);
@@ -538,7 +543,7 @@ mod tests {
     #[test]
     fn a_matrix_that_is_no_rotation_is_refused() {
         let good = rotation_from_axes([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).expect("rotation");
-        let scaled = std::array::from_fn(|i| std::array::from_fn(|j| 1.000001 * good[i][j]));
+        let scaled = from_fn(|i| from_fn(|j| 1.000001 * good[i][j]));
         let reflected = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
         let sheared = [[1.0, 0.1, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         for bad in [&scaled, &reflected, &sheared] {

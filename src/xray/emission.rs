@@ -14,9 +14,9 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Sector;
 use crate::operators::Expr;
-use crate::xray::core_hole::CoreHolePath;
+use crate::xray::hole::CoreHolePath;
 
-use crate::xray::core_hole::{lifted_entry, positions};
+use crate::xray::hole::{lifted_entry, positions};
 
 /// A final block on the way back: the positions of the states of its
 /// sector in the union of the final blocks, and its eigenvectors over

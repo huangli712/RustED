@@ -6,6 +6,8 @@
 //           spectroscopy calculation
 //
 
+use std::slice::from_ref;
+
 use fir::combinatorics::DisjointSets;
 
 use crate::error::Error;
@@ -69,7 +71,7 @@ pub fn spectroscopy_sectors(
     let mut groups: Vec<(&[FactorId], usize)> = valence_occupations.to_vec();
     groups.push((transition.core.as_slice(), transition.core.len()));
     let initial = Sector::from_occupations(space, &groups)?;
-    let left = leaking(space, &initial, std::slice::from_ref(h_initial))?;
+    let left = leaking(space, &initial, from_ref(h_initial))?;
     if left != 0 {
         return Err(Error::InvalidInput(format!(
             "spectroscopy_sectors: h_initial leaves the sector without a core hole, {left} pairs"
@@ -104,7 +106,7 @@ pub fn spectroscopy_sectors(
     union.sort_unstable();
     union.dedup();
     let union = Sector::from_sorted(space, union);
-    let left = leaking(space, &union, std::slice::from_ref(h_hole))?;
+    let left = leaking(space, &union, from_ref(h_hole))?;
     if left != 0 {
         return Err(Error::InvalidInput(format!(
             "spectroscopy_sectors: h_hole leaves the sectors with one core hole, {left} pairs"

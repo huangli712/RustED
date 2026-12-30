@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/xray/core_hole.rs
+// File    : src/xray/hole.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the one-core-hole blocks, absorption and the Lanczos resolvent
 //           for X-ray absorption and resonant inelastic scattering
@@ -306,6 +306,7 @@ pub(super) fn lifted_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::Charge;
@@ -332,7 +333,7 @@ mod tests {
         let first = diagonalize(
             &number_operator(1.0, 0),
             &small,
-            std::slice::from_ref(&block),
+            from_ref(&block),
             &DiagonalizationOpts::default(),
         )
         .expect("spectrum");
