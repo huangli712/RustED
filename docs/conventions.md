@@ -197,7 +197,7 @@ the allowances they are given; the representation itself is not public.
 `BlockDecomposition` checks distinct parents for overlap and projections
 of a shared sector for mutual orthogonality. A restricted trace does not
 require all states of the space. An intermediate-state sum instead needs
-all components of the operator image. `Diagonalized::connected` checks
+all components of the operator image. `Diagonalized::targets` checks
 that condition. Merely counting states of the parents is insufficient.
 `diagonalize_lowest` also supports separate searches on overlapping
 projections; do not sum those as a single ensemble.
@@ -394,7 +394,7 @@ representations carry the masks and the weights before the masking.
 
 ## Lehmann representation over the low states
 
-`lehmann_low(h, space, blocks, beta, opts)` (`src/greens/lehmann_low.rs`)
+`lehmann_low(h, space, blocks, beta, opts)` (`src/greens/low.rs`)
 is
 `lehmann_single` where no block can be diagonalized as a whole: the
 channels of `LehmannLowOpts::channels` over the low states
@@ -493,7 +493,7 @@ domain (`hbar = 1`), the real parts.
 ## Atomic shells
 
 The atomic presets (`wigner_3j`, `gaunt`, `angular_momentum`, `spin_orbit`,
-`crystal_field`, `CoulombTensor`, `coulomb_expr`) follow the conventions
+`crystal_field`, `CoulombTensor`, `Expr::from_coulomb`) follow the conventions
 of `EDRIXS` wherever the two share a basis; `tests/edrixs_fixtures.rs`
 compared them with the outputs of `EDRIXS 0.4.0`.
 
@@ -577,7 +577,7 @@ compared them with the outputs of `EDRIXS 0.4.0`.
   and `elements()` and built by `new`, `from_slater` or `kanamori`,
   which hold the `order^4` elements finite; real and with the
   symmetries `U_{ijkl} = U_{jilk} = U_{klij} = U_{lkji}`; the
-  interaction is `coulomb_expr`, `1 / 2 sum U_{ijkl} c_i^dag c_j^dag c_l
+  interaction is `Expr::from_coulomb`, `1 / 2 sum U_{ijkl} c_i^dag c_j^dag c_l
   c_k`. With the Slater integrals,
   `U_{ijkl} = delta_{s_i s_k} delta_{s_j s_l} sum_k F^k sum_m c^k(m_i, m_k; m)
   c^k(m_j, m_l; m)`, where `c^k(m, m'; q) = sqrt(4 pi / (2 k + 1)) int
@@ -1048,7 +1048,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   space. `XpsOpts { omega, edge, cutoff, broadening }` takes every
   `Broadening`, every line of the width of the broadening; `cutoff`
   lies in `[0, 1)`, and the messages begin with `xps:`. The lines
-  come from `collect` of `src/spectral/lines.rs`, the collector of
+  come from `thermal_lines` of `src/xray/lines.rs`, the collector of
   the absorption too, `(edge + E_f - E_m, p_m |<f| D |m>|^2)` over
   the initial states of a population not below the cutoff. The
   integral of the spectrum is the thermal occupation of the removed
@@ -1193,7 +1193,7 @@ a chain of two a two-time correlator. The Green's functions of the modes
 are `greens_gtr`, `greens_les` and `greens_ret`.
 
 The mixed branches `OperatorEvolution::greens_mixed` and
-`OperatorEvolution::greens_mixed_transpose` (`src/greens/operator_green.rs`)
+`OperatorEvolution::greens_mixed_transpose` (`src/greens/operator.rs`)
 are
 `G^{t tau}(t_n, tau) = -(1 / Z) Tr[e^{-(beta - tau) H0} c(t_n) e^{-tau H0}
 c^dag]` and
@@ -1277,8 +1277,8 @@ to `1e-10` over three periods.
 
 ## Partial thermal spectra
 
-`diagonalize_thermal` (`src/diagonalization/block_search.rs`) delegates
-thermal enumeration to `src/diagonalization/thermal_search.rs`. It keeps the
+`diagonalize_thermal` (`src/diagonalization/search.rs`) delegates
+thermal enumeration to `src/diagonalization/enumeration.rs`. It keeps the
 states of the blocks in ascending order, each one the lowest state in the
 orthogonal complement of the ones kept before. The Lanczos search `deflated` of
 `src/krylov/lanczos.rs` takes a list of orthonormal vectors to deflate:
@@ -1623,7 +1623,7 @@ only the shells the lists name are used, the others being left out.
    factor `i`; over the bonds of the shells `0 .. j.len()`,
    `j[s] (delta[s] S_i^z S_j^z + S_i^x S_j^x + S_i^y S_j^y)`,
    `D . (S_i x S_j)` with `D = dm[s] d_hat` along the bond, and the
-   field `field sum_i S_i^z`, the convention of `heisenberg_model`: the
+   field `field sum_i S_i^z`, the convention of `heisenberg_cluster`: the
    isotropic exchange at `delta[s]` one, the `XX` coupling at zero. The
    sixteen terms of `D` are written
    for a shell of `dm[s]` nonzero alone: a shell of the Dm zero keeps
@@ -1828,9 +1828,9 @@ constant of the sector, read by `squares_to()`.
  * The closure of the sector under the reversal is checked on its
    states, `Sector` telling no charge: a sector of a fixed number of
    fermions or of equal numbers of spin up and spin down passes, `(1,
-   0)` is refused. `check` and `kramers_partners` compare the `space`
-   handed to them with the one of the reversal, two lattices of the same
-   sites sharing one space, the flux not being part of it.
+   0)` is refused. `check` compares the `space` handed to it with the
+   one of the reversal, two lattices of the same sites sharing one
+   space, the flux not being part of it.
  * `apply(v)` turns a vector: `(T v)[image[s]] = coefficient[s]
    conj(v[s])`.
  * `check(space, h, tolerance)` gives the largest deviation of
@@ -1841,13 +1841,6 @@ constant of the sector, read by `squares_to()`.
    rotations of the spin pass, under the flux of `pi` a plaquette as
    well; a flux of a quarter, a Zeeman field and a hopping of `i lambda`
    between the spins fail by `2 t`, `2 h S^z_max` and `2 lambda`.
- * `kramers_partners(space, h, diagonalized, block, tr, tolerance)` is
-   for a Fock block on the sector of the reversal only: for every
-   eigenvector `v` of the block the partner `T v` is a unit vector
-   (`1e-12`), orthogonal to `v` when `T^2 = -1`, and
-   `(H - E) T v` lies below `tolerance (1 + |E|)`; `KramersPartners { partners }`
-   gives them in the order of the eigenvalues. The overlap `<v | T v>`
-   is zero beyond the rounding by the antiunitarity alone.
  * On the `4 x 3` torus the `(2, 2)` sector of the Hubbard model, 4,356
    states, passes under the flux `0.5`, six flux quanta, with a
    deviation of `2e-15` (`tests/scale_phase2.rs`); under the flux `0.25`
@@ -2069,7 +2062,7 @@ of the biases below is in them.
  * The Krylov truncation. Every exponential, spectral measure and line
    comes from Krylov spaces of at most `krylov` vectors, `200` by
    default in `FtlmOpts`, `LtlmOpts` and `TpqOpts`, `300` in
-   `ThermalDynamicsOpts`: exact when that is the dimension of the block
+   `DynamicsThermalOpts`: exact when that is the dimension of the block
    on the path that keeps the bases, an approximation below, growing
    with the inverse temperature and the spread of the spectrum. A
    start vector of `dynamics_thermal` has two such spaces, one for the
@@ -2177,7 +2170,7 @@ an `Error::InvalidInput` before.
 
 ## Dynamical correlation functions
 
-`src/dynamics/state_spectrum.rs` and `src/dynamics/continued_fraction.rs`
+`src/dynamics/states.rs` and `src/dynamics/fraction.rs`
 compute the spectrum of `<b(t) a>` or, with `b` absent, `<a^dag(t) a>`.
 `DynamicalSpectrum` holds `omega`, `value`, `sampling_error`, the real
 `integrated_weight` and any thermal `truncation` diagnostics. A zero
@@ -2185,7 +2178,7 @@ sampling error does not bound errors from truncation or Krylov projection.
 `DynamicsZeroOpts` for `dynamics_zero`, with `krylov`, `broadening`,
 `terminator`, `budget` and `eigensolver`; `DynamicsLowOpts` for
 `dynamics_low`, the same with `cutoff` and `max_states`; and
-`ThermalDynamicsOpts` for `dynamics_thermal`, with `krylov`,
+`DynamicsThermalOpts` for `dynamics_thermal`, with `krylov`,
 `broadening`, `samples`, `seed` and `budget`. `broadening` is a
 `Broadening`, the Lorentzian of half width `0.1` by default: every line
 of the spectral measure, of the Ritz states of a cross spectrum and of
@@ -2343,7 +2336,7 @@ Both frequency axes use the actual discrete bath in Dyson's equation.
 For the spectral matrix use `(G^R dagger - G^R) / (2 pi i)`, not the
 imaginary part of each entry. This distinction matters for complex
 hopping. Only the full-spectrum output contains a `SingleParticleGreen`
-and a `ThermalState`. `term_list(a, b, &PoleReductionOpts)` applies
+and a `ThermalState`. `terms(a, b, &PoleReductionOpts)` applies
 optional pruning and merging to an already constructed Green function.
 
 For Bethe DMFT, `input_delta` is the target before fitting and
@@ -2605,7 +2598,7 @@ of times is taken at a time.
    weighted sums and combines the two components in quadrature. It is
    zero for a single sample or a non-stochastic initial state.
  * `evolve_greens(space, steps, blocks, start, modes, dt, stride, opts)`,
-   in `src/greens/two_time.rs`, requires fermion modes, as do the tracked
+   in `src/greens/twotime.rs`, requires fermion modes, as do the tracked
    modes of `OperatorEvolution`, `lehmann_single` and `floquet_green`.
    Generic `evolve_two_time` pairs and observables can still be bosonic.
    `evolve_greens` evaluates `(c_a, c_b^dag)` and `(c_a^dag, c_b)` for
@@ -2833,7 +2826,7 @@ lv 0)` with `C(j1 0 j2 0 | J 0) = (-1)^(j1 - j2) sqrt(2 J + 1) (j1 j2 J;
 forms of the reference of nQIST, through `impurity_model`: `--orbitals`
 `1`, `2` or `3`, `--u`, `--j`, `--delta`, `--bz`, `--kanamori` for the
 full Kanamori interaction against the density-density one, `--eps-up` and
-`--eps-do` the crystal fields of the single band; `--bath` the bath
+`--eps-down` the crystal fields of the single band; `--bath` the bath
 levels `mode:eps:v`, one per entry, the mode `spin * norb + orb`; the
 phonon of `--phonon-nph` levels, at least `2`, of the frequency
 `--phonon-omega`, coupled by `--phonon-g` to the sum of the occupations
@@ -3098,7 +3091,7 @@ holds its four lists of matrices as `Vec<Matrix>`. `hhg` takes a
 `HhgOpts` in place of seven of its arguments. `linear_response(state, a, b)`
 evolves its first argument, `<<A; B>>^R`, as `susceptibility` does: a
 caller that asks for `<<B; A>>^R` calls `linear_response(state, b, a)`.
-`Exchange` takes the convention of `heisenberg_model`, the bond
+`Exchange` takes the convention of `heisenberg_cluster`, the bond
 `j[s] (delta[s] S_i^z S_j^z + S_i^x S_j^x + S_i^y S_j^y)` and the field
 `field sum_i S_i^z`: a caller of the old `delta` takes `1` for the
 isotropic exchange and rescales `j` and `delta` otherwise. `eigh`
@@ -4216,6 +4209,368 @@ read on its own.
 | Module | Previous | Current |
 | --- | --- | --- |
 | `xray` | `XasOpts::width(w)`, `RixsOpts::width(w)` | `with_width(w)` |
+
+### Models (2026-12-30)
+
+These replacements have no compatibility aliases. The parameter
+structures are named after their model, `Heisenberg`, `Kondo`, `Kanamori`
+and `SpinBoson`; the inter-orbital `U'` is `u_prime`, and a field holding
+twice a spin is `s2`, as in `Factor::Spin`.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `models` | `KanamoriParams` | `Kanamori` |
+| `models` | `KanamoriParams::up`, `uniform(n, u, up, j)` | `Kanamori::u_prime`, `uniform(n, u, u_prime, j)` |
+| `models` | `Heisenberg::sites`, `Kondo::spin`, `SpinBoson::spin` | `s2` |
+| `models` | `heisenberg_model(&Heisenberg)` | `heisenberg_cluster(&Heisenberg)` |
+| `models` | `LocalHamiltonian::norb()` | `n_orbitals()` |
+| `models` | `SingleBand { eps_up, eps_do }` | `eps_up`, `eps_down` |
+| `models` | `tj_lattice(lattice, hopping, j: Vec<f64>, mu)` | `j: &[f64]` |
+| `models` | `kanamori_offdiag_terms` | not public, it stays in `src/models` |
+| `cli` | `rusted impurity --up`, `--eps-do` | `--u-prime`, `--eps-down` |
+
+ * The files of `src/models`: the constructors of `Lattice`
+   (`lattice_build.rs`), the modes of the one-orbital cluster
+   (`fermions.rs`) and `LocalHamiltonian` (`local.rs`) live in
+   `lattice.rs`, `model.rs` and `impurity.rs`. The kind of a lattice is an
+   enumeration behind `Lattice::name()`; the strings are no longer
+   matched.
+ * Every builder collects its terms: `kondo_model` and `spin_boson_model`
+   no longer start their Hamiltonian with a term of the coefficient zero,
+   and `kondo_model` takes the bath modes of `fermions(sites)`. The
+   spin-flip and pair-hopping terms of the Kanamori interaction are
+   written once for the cluster and the impurity layouts; the cluster
+   now writes the second spin-flip term with its two orbitals in the
+   other order, the same operator.
+ * The errors name the function asked: a flux on a lattice without one
+   is refused by `hubbard_lattice` as `hubbard_lattice:` (through
+   `hubbard_peierls:` before), a shell the lattice has not by
+   `Lattice::directed` as `Lattice::directed:` (through
+   `Lattice::neighbours:` before) and an axis that is not one of the
+   three by `lattice_current` as `lattice_current:` (through
+   `current_at:` before). The bond checks of `hubbard_cluster`,
+   `heisenberg_cluster`, `kondo_model` and `kanamori_cluster` share one
+   message, `{caller}: the bond ({i}, {j}) is not between two distinct
+   {what}`. `hhg` still reports the lattice, the `u` and the axis through
+   `hubbard_peierls` and `current_at`.
+ * The tests of the lattice constructors, of the shells and of
+   `Lattice::shift` live in `src/models/lattice.rs`, those of
+   `lattice_current` and `bond_kinetic` in `src/transport/current.rs`
+   and those of `Model::mode_of` in `src/models/model.rs`;
+    `testing::operator_block(operator, sites, charges)` is the dense block
+    of an operator on the sector of the charges of a Hubbard cluster.
+
+### Real time (2026-12-30)
+
+These replacements have no compatibility aliases. The three helpers of
+`realtime::state` stay `pub(crate)`; `transport::hhg` is their one user.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `realtime` | `operator_contractions.rs` | `contractions.rs` |
+| `realtime` | `operator_request.rs` | `request.rs` |
+| `realtime` | `projected_operators.rs` | `projected.rs` |
+| `realtime` | `state_step.rs` | `advance.rs` |
+| `realtime` | `two_time_estimate.rs` | `estimate.rs` |
+| `realtime` | `two_time_plan.rs` | `plan.rs` |
+| `realtime` | `two_time_start.rs` | `ensemble.rs` |
+| `realtime` | `block_layout.rs` | `layout.rs` |
+| `realtime` | `two_time.rs` | `twotime.rs` |
+| `realtime` | `two_time_request.rs` | `correlator.rs` |
+| `realtime` | `floquet_spectrum.rs` | `spectrum.rs` |
+| `realtime` | `Period` | `FloquetPeriod` (`pub(crate)`, for `greens`) |
+| `realtime` | `state::{check, expectation, observable}` | `check_state`, `expectation_on`, `block_observable` (`pub(crate)`) |
+| `realtime` | `two_time_start::taken` | `ensemble::initial_ensemble` (`pub(super)`) |
+
+ * Every file of `realtime` carries a single word. The requests of the
+   operator evolution (`request.rs`) and of the two-time correlators
+   (`correlator.rs`) are two families of types and keep two files; the
+   period (`floquet.rs`) and its spectrum (`spectrum.rs`) likewise.
+
+### Impurity solvers (2026-12-30)
+
+These replacements have no compatibility aliases. The public types
+keep their names (`FullSpectrumSolver`, `LowEnergySolver`); only the
+files and the private helpers moved.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `impurity` | `full_spectrum.rs` | `spectrum.rs` |
+| `impurity` | `low_energy.rs` | `low.rs` |
+| `impurity` | `neighbour_sectors.rs` | `neighbour.rs` |
+| `impurity` | `resolvent_green.rs` | `resolvent.rs` |
+| `impurity` | `spectral_matrix.rs` | `spectral.rs` |
+| `impurity` | `output::output` | `output::complete` (`pub(super)`) |
+| `impurity` | `neighbour_sectors::spin` | `neighbour::mode_spin` (`pub(super)`) |
+
+ * `impurity/mod.rs` carries no `#[cfg(test)]`: the test of
+   `dmft::bethe` that used `dyson::dyson` writes the vanishing
+   self-energy of its non-interacting solver itself.
+
+### Krylov (2026-12-30)
+
+These replacements have no compatibility aliases. The public types
+keep their names; only the files and the private helpers moved.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `krylov` | `davidson_subspace.rs` | `subspace.rs` |
+| `krylov` | `jacobi_matrix.rs` | `jacobi.rs` |
+| `krylov` | `arnoldi_resolvent.rs` | `shifted.rs` |
+| `krylov` | `lanczos_basis.rs` | `basis.rs` |
+| `krylov` | `davidson::jacobi` | `davidson::precondition` (private) |
+
+ * Every file of `krylov` carries a single word: the Arnoldi recurrence
+   (`arnoldi.rs`) and the shifted solves from it (`shifted.rs`), the
+   Lanczos solver (`lanczos.rs`) and its basis (`basis.rs`) are pairs of
+   subjects with two single-word files each.
+
+### Symmetry (2026-12-30)
+
+These replacements have no compatibility aliases. The public types
+keep their names (`Su2Member`, `Su2Unit`, `SuNMember`, `SuNOrbital`,
+`Translation2D`); only the files moved.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `symmetry` | `su2_coupling.rs` | `coupling.rs` |
+| `symmetry` | `su2_reduced.rs` | `reduced.rs` |
+| `symmetry` | `sun_highest.rs` | `highest.rs` |
+| `symmetry` | `translation_2d.rs` | `lattice.rs` |
+
+ * `autopartition.rs` is one word and keeps its name.
+
+### Transport (2026-12-30)
+
+These replacements have no compatibility aliases. The public types
+and functions keep their names; the private files were merged.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `transport` | `drude.rs` | merged into `optical.rs` (`DrudeSums`) |
+| `transport` | `optical_transitions.rs` | merged into `conductivity.rs` |
+| `transport` | `conductivity::kept` | `conductivity::kept_states` (private) |
+
+ * `KeptStates` lives with `kept_states`, the function that builds it;
+   `DrudeSums` lives with `DrudeWeight`, the result it is finished into.
+
+### Thermal (2026-12-30)
+
+`thermal` is cut into three subdirectories, one per method; the public
+paths (`thermal::{ftlm, ftlm_part, ftlm_merge, ftlm_tail, ltlm,
+canonical_tpq}` and the types) are unchanged. These replacements have no
+compatibility aliases.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `thermal` | `ftlm_options.rs` | `ftlm/options.rs` |
+| `thermal` | `ftlm_plan.rs` | `ftlm/plan.rs` |
+| `thermal` | `ftlm_block.rs` | `ftlm/block.rs` |
+| `thermal` | `ftlm_contribute.rs` | `ftlm/contribute.rs` |
+| `thermal` | `ftlm_reduce.rs` | `ftlm/reduce.rs` |
+| `thermal` | `ftlm_merge.rs` | `ftlm/merge.rs` |
+| `thermal` | `ftlm_shard.rs` | `ftlm/part.rs` |
+| `thermal` | `ftlm_tail.rs` | `ftlm/tail.rs` |
+| `thermal` | `ltlm_types.rs` | `ltlm/types.rs` |
+| `thermal` | `ltlm_block.rs` | `ltlm/block.rs` |
+| `thermal` | `ltlm_reduce.rs` | `ltlm/reduce.rs` |
+| `thermal` | `tpq_types.rs` | `tpq/types.rs` |
+| `thermal` | `tpq_block.rs` | `tpq/block.rs` |
+| `thermal` | `tpq_reduce.rs` | `tpq/reduce.rs` |
+| `thermal` | `basis_storage.rs` | `storage.rs` |
+| `thermal` | `draw_plan.rs` | `plan.rs` |
+| `thermal` | `draw_block.rs` | `admission.rs` |
+| `thermal` | `block_operators.rs` | `operators.rs` |
+
+ * `ftlm/part.rs` holds `FtlmPart` and `ftlm_part`, the part a shard
+   takes; `thermal/plan.rs` (the plan of the draws of `ltlm` and `tpq`)
+   and `ftlm/plan.rs` (the inputs of an `ftlm` call) are two layers.
+ * The files at the top of `thermal` are shared: `state`, `weights`,
+   `estimate` by all three methods; `storage`, `plan`, `admission`,
+   `operators`, `propagate`, `thermodynamics`, `draw` by `ltlm` and `tpq`
+   (`ftlm` has its own `contribute`); `initial` serves `realtime`.
+ * `ftlm/plan.rs`'s `note` and `DISPATCHED` are test probes behind
+   `cfg(test)`; the production path of `ftlm/block.rs` and `ftlm/tail.rs`
+   calls nothing for them.
+ * The probes of `verification.rs` (`PASSES`, `STARTS`, `note_pass`,
+   `note_start`, `passes_run`, `verification_starts`, `forget_passes`)
+   are compiled under `cfg(test)` alone; the production passes carry
+   no empty call to them.
+
+### Dynamical correlation functions (2026-12-30)
+
+These replacements have no compatibility aliases. The options of
+`dynamics_thermal` are `DynamicsThermalOpts`, the order of
+`DynamicsZeroOpts` and `DynamicsLowOpts`; the table of `Spectral and
+thermal contracts (2026-12-27)` recorded the opposite order.
+`DynamicsPart` no longer holds a `terminator`: every part of the thermal
+trace is open.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `dynamics` | `ThermalDynamicsOpts` | `DynamicsThermalOpts` |
+
+ * Every file of `dynamics` carries a single word: `sampling.rs` is
+   `ftlm.rs` (the finite-temperature Lanczos pairs), `operator_pair.rs`
+   is `pair.rs`, `sample.rs` and `sample_reduction.rs` are `reduction.rs`
+   (the spectral records of the start vectors and their reduction),
+   `continued_fraction.rs` is `fraction.rs` and `state_spectrum.rs` is
+   `states.rs`. The paths of these files are private.
+ * `StateSpectrumRequest::new` checks the frequency grid, the line shape
+   and the Krylov dimension and takes the limits of the budget for
+   `dynamics_zero` and `dynamics_low`, as `DynamicsThermalOpts::request`
+   does for `dynamics_thermal`.
+
+### Operators (2026-12-30)
+
+These replacements have no compatibility aliases. `hermitian_pair` takes
+the coefficient first, as `Term::new` and `Expr::new` do, and keeps the
+conjugated term first.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `operators` | `coulomb_expr(space, u, orbitals)` | `Expr::from_coulomb(space, u, orbitals)` |
+| `operators` | `hermitian_pair(ops, coef)` | `hermitian_pair(coef, ops)` |
+| `operators` | `cache.rs`, `parity.rs` | `table.rs`, `oddness.rs` |
+| `operators` | `product::product` | private to `greens/moments.rs` |
+| `operators` | `take_spin_pair`, `coupled_spins`, `coupled_spin_squared` | `symmetry::su2`, the last one as `coupled_total_squared(space, pairs, caller)` |
+
+ * `Space::check_spin(id, caller)` returns twice the spin of a spin site
+   or refuses it as `{caller}: the factor {id:?} is not a spin site`;
+   `spin_total_squared`, `spin_magnetization`, `spin_correlation`,
+   `spin_structure_factor`, `Su2::new` and `Su2::with_tree` name
+   themselves in it (through `spin_of:` before). `coupled_spins` returns
+   a `CoupledSpins { sites, taken }`.
+ * `Expr::from_coulomb`, `Expr::from_one_body`, `spin_scattering`,
+   `density_scattering` and `spin_total_squared` refuse a factor named
+   twice as `{caller}: the factor {id:?} is named twice`
+   (`hilbert::check_distinct`); the scattering operators refuse a factor
+   outside the space as `Error::InvalidInput` instead of panicking.
+ * `Expr::is_time_dependent()` tells whether a coefficient depends on the
+   time, `Expr::frozen_at(&self, t)` freezes a clone, and the table an
+   expression keeps is valid at every time: `cached_transitions` no
+   longer takes the time.
+ * `Expr::normalize` merges like terms through a hash index: a term keeps
+   the place of its first appearance and the sums are the same;
+   `Expr::from_coulomb` on a dense tensor of 16 spin orbitals takes 30 ms
+   in release (550 ms before). `Coef`, `Term` and `Expr` implement
+   `Debug`.
+ * The tests of `oddness` live in `oddness.rs`; those of the scattering
+   operators compare `sum_q O_q^dag O_q` with `sum_j O_j^2` over the wave
+   numbers of a ring instead of comparing with the formula.
+
+### Spectral (2026-12-30)
+
+The internal `spectral` module keeps the grids, the links and the Lehmann
+kernels; the X-ray lines moved to `xray`. The replacements have no
+compatibility aliases.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `xray` | `spectral::collect(initial, final, operator, edge, cutoff)` | `xray::lines::thermal_lines(..)`, a `Vec<Line { position, intensity }>` |
+| `xray` | `spectral::broaden(omega, &[(position, intensity, Broadening)])` | `xray::lines::broaden(omega, &[Line], shape)`, `shape: impl Fn(&Line) -> Broadening`; `xps` broadens through it |
+| `spectral` | `forward(diag, operators, source) -> (BTreeSet<usize>, Forward)` | `Forward::of(diag, operators, source)`, with `targets` and `links` |
+| `spectral` | `links(diag, operators)` | `Links::of(diag, operators)`, indexed `[op][from]` |
+| `spectral` | `leading_to` | private to `correlation/susceptibility.rs` |
+| `spectral` | `check_frequency` | `check_frequencies` |
+
+ * `check_beta(caller, beta)` requires a finite and positive inverse
+   temperature (`Matsubara::new`, the impurity solver, `conductivity`) and
+   `check_eta(caller, eta)` a finite and positive `eta`
+   (`check_retarded_grid`, `FloquetGreen::retarded`,
+   `LehmannTerms::spectral_function`); the messages are `{caller}: the
+   inverse temperature must be finite and positive, got {beta}` and
+   `{caller}: eta must be finite and positive, got {eta}`. `hhg`, `ltlm`
+   and `canonical_tpq` check their grids through `check_frequencies` and
+   `check_betas`: `hhg` reports `hhg: the frequencies must be finite`,
+   `canonical_tpq` names the offending inverse temperature.
+ * `spectral/lehmann.rs` and `spectral/links.rs` test their kernels
+   directly: `boltzmann_quotient` against
+   `(w_b - w_a) / (E_a - E_b + i omega)`, `accumulate_tau` against its
+   double sum, `Links` and `Forward` on the Hubbard atom
+   (`testing::atom_blocks(u, mu)`).
+
+### Green's functions (2026-12-30)
+
+These replacements have no compatibility aliases. The terms of a channel
+are `SingleParticleGreen::terms(a, b, &PoleReductionOpts)`, named after
+what they return.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `greens` | `SingleParticleGreen::term_list` | `SingleParticleGreen::terms` |
+
+ * Every file of `greens` carries a single word: `lehmann_terms.rs` and
+   `pole_reduction.rs` are `terms.rs` (the materialized terms, their
+   construction with the pruning and the merging, and their evaluation);
+   `lehmann_low.rs`, `low_transitions.rs` and `low_kernel.rs` are `low.rs`,
+   `transitions.rs` and `kernel.rs`; `two_time.rs` and `operator_green.rs`
+   are `twotime.rs` and `operator.rs`; `floquet_modes.rs`,
+   `floquet_micromotion.rs` and `floquet_state.rs` are `modes.rs`,
+   `micromotion.rs` and `state.rs`. The paths of these files are private.
+ * The construction `lehmann_single` lives in `lehmann.rs` with the
+   representation it builds; `equilibrium_time.rs` and
+   `spectral_function.rs` held tests of the representation alone and
+   joined its module of tests.
+ * The entry points name themselves in their errors through a `CALLER`
+   constant of their own file, `floquet.rs` and `low.rs`; the helpers
+   import it.
+
+### Command line (2026-12-30)
+
+The executable changes nothing a user sees: the usage, the refusals and
+the output of every command are those of before.
+
+ * `src/cli/errors.rs` holds `message`, the message of an error of the
+   library, for the commands that named it a closure before.
+ * `Settings::at_least(name, least)` and `Settings::reals(name)` of
+   `args.rs` replace the closures of the commands; the model of
+   `rusted impurity` is built by `model`, beside `bath` and
+   `density_couplings`.
+ * `K_IN`, the direction of the incident photon, lives in `light.rs`.
+
+### Diagonalization (2026-12-30)
+
+These replacements have no compatibility aliases. `Diagonalized::targets`
+lists, for each operator, the blocks `connect` reaches, and checks that
+the target blocks cover the image of every source column. The partners of
+the eigenvectors under the time reversal, `kramers_partners` and
+`KramersPartners`, are removed together with the two accessors of
+`TimeReversal` that only they read: nothing asked for them, the Kramers
+degeneracy being one of the spectrum. `PartialBlock`, `PartialSpectrum`
+and `ThermalSpectrum` keep their names: a partial spectrum is the lowest
+one or the thermally relevant one, of Fock blocks or of projected ones.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `diagonalization` | `Diagonalized::connected(from, ops, t)` | `Diagonalized::targets(from, ops, t)` |
+| `diagonalization` | `kramers_partners`, `KramersPartners` | removed |
+
+The files of `src/diagonalization/`, the last three being internal:
+
+| Previous | Current |
+| --- | --- |
+| `block_search.rs` | `search.rs` |
+| `thermal_search.rs`, `thermal_spectrum.rs` | `enumeration.rs` |
+| `partial_spectrum.rs` and the search kernel of `search.rs` | `lowest.rs` |
+| `partial_block.rs` | `kept.rs` |
+| the completion of a level of `search.rs` | `level.rs` |
+| `operators.rs` | `rotation.rs`, `links.rs` |
+| `kramers.rs` | removed |
+| `ground.rs` and the sparse-matrix `ground_level` | removed: `GroundStateSolver` takes the level from `diagonalize_lowest` and `PartialSpectrum::ground_level` |
+| `Diagonalized::rotated_diagonal` | removed: `diagonal_of_rotated` gives the same diagonal bit for bit |
+| the plain `orthogonalize` of the searches | `vector::orthogonalize` |
+
+The last two lines change results in the last bits only, and were
+verified apart from the rest. The ground state of the impurity solver
+comes from the seeded search of `diagonalize_lowest` at the residual
+`1e-12` it asked for before, the partners of a degenerate level from
+searches that deflate the known states throughout, no longer from starts
+projected alone. The start vectors of the thermal enumeration and of the
+level completion are orthogonalized with `vector::orthogonalize`, as the
+Krylov solvers do. `Diagonalized::rotated_diagonal` gave `Some` zeros for
+an empty transition table where `diagonal_of_rotated` gives `None`: its
+only caller filled the zeros either way.
 
 ## Errors
 

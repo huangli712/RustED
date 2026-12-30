@@ -28,7 +28,6 @@ use rusted::xray::{Transition, TransitionKind, ValenceShell};
 
 use rusted::atomic::{angular_momentum, crystal_field, spin_orbit};
 use rusted::dense::with_spin;
-use rusted::operators::coulomb_expr;
 use rusted::xray::spectroscopy_sectors;
 
 /// The valence electrons of the ion, `d^8 L^10`.
@@ -469,8 +468,8 @@ fn assemble(
             g: vec![p.g1_pd, p.g3_pd],
         }],
     };
-    let h_dd = coulomb_expr(space, &CoulombTensor::from_slater(&dd)?, &d)?;
-    let h_pd = coulomb_expr(space, &CoulombTensor::from_slater(&pd)?, &dp)?;
+    let h_dd = Expr::from_coulomb(space, &CoulombTensor::from_slater(&dd)?, &d)?;
+    let h_pd = Expr::from_coulomb(space, &CoulombTensor::from_slater(&pd)?, &dp)?;
 
     let soc_d = Expr::from_one_body(space, &d, &spin_orbit(2, p.zeta_d))?;
     let soc_p = Expr::from_one_body(space, &core, &spin_orbit(1, p.zeta_p))?;

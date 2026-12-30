@@ -48,7 +48,6 @@ use crate::model::{Field, Ion, Parameters};
 
 use rusted::atomic::{crystal_field, spin_orbit};
 use rusted::dense::with_spin;
-use rusted::operators::coulomb_expr;
 use rusted::xray::spectroscopy_sectors;
 
 use crate::model::{field_matrix, level};
@@ -544,8 +543,8 @@ fn assemble(
         pairs: Vec::new(),
     };
     let tensor = CoulombTensor::from_slater(&dd)?;
-    let h_first = coulomb_expr(space, &tensor, &first)?;
-    let h_second = coulomb_expr(space, &tensor, &second)?;
+    let h_first = Expr::from_coulomb(space, &tensor, &first)?;
+    let h_second = Expr::from_coulomb(space, &tensor, &second)?;
     let mut dp = first.clone();
     dp.extend(core.iter().copied());
     let pd = SlaterShells {
@@ -566,7 +565,7 @@ fn assemble(
             g: vec![p.g1_pd, p.g3_pd],
         }],
     };
-    let h_pd = coulomb_expr(space, &CoulombTensor::from_slater(&pd)?, &dp)?;
+    let h_pd = Expr::from_coulomb(space, &CoulombTensor::from_slater(&pd)?, &dp)?;
     let soc = spin_orbit(2, p.zeta_d);
     let soc_first = Expr::from_one_body(space, &first, &soc)?;
     let soc_second = Expr::from_one_body(space, &second, &soc)?;

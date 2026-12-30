@@ -45,7 +45,6 @@ use crate::model::{Field, Parameters};
 
 use rusted::atomic::{crystal_field, spin_orbit};
 use rusted::dense::with_spin;
-use rusted::operators::coulomb_expr;
 
 use crate::adapted;
 use crate::model::{field_matrix, hopping, level};
@@ -178,7 +177,7 @@ pub struct Cluster {
 /// state.
 ///
 /// # Errors
-/// Returns the errors of `CoulombTensor::from_slater`, `coulomb_expr`,
+/// Returns the errors of `CoulombTensor::from_slater`, `Expr::from_coulomb`,
 /// `adapted::tensor`, `crystal_field` and `Expr::from_one_body`.
 fn assemble(
     space: &Space,
@@ -201,8 +200,8 @@ fn assemble(
         pairs: Vec::new(),
     };
     let tensor = adapted::tensor(&CoulombTensor::from_slater(&dd)?, &turn_d)?;
-    let h_first = coulomb_expr(space, &tensor, &d)?;
-    let h_second = coulomb_expr(space, &tensor, &second)?;
+    let h_first = Expr::from_coulomb(space, &tensor, &d)?;
+    let h_second = Expr::from_coulomb(space, &tensor, &second)?;
     let mut dp = probe.to_vec();
     dp.extend(core.iter().copied());
     let pd = SlaterShells {
@@ -223,7 +222,7 @@ fn assemble(
             g: vec![p.g1_pd, p.g3_pd],
         }],
     };
-    let h_pd = coulomb_expr(
+    let h_pd = Expr::from_coulomb(
         space,
         &adapted::tensor(&CoulombTensor::from_slater(&pd)?, &both)?,
         &dp,
