@@ -8,6 +8,7 @@
 use std::f64::consts::PI;
 
 use std::mem::size_of;
+use std::slice::from_ref;
 
 use fir::complex::Complex;
 
@@ -475,9 +476,7 @@ fn on_block<'a>(
 mod tests {
     use super::*;
 
-    use std::f64::consts::PI;
-use std::f64::consts;
-use std::slice::from_ref;
+    use std::f64::consts::{LN_2, PI};
 
     use fir::complex::Complex;
 
@@ -889,7 +888,7 @@ use std::slice::from_ref;
         let current = forward.dagger() + forward;
         let kinetic = number_operator(2.0, 0);
         let opts = ConductivityOpts {
-            beta: Some(consts::LN_2),
+            beta: Some(LN_2),
             cutoff: 0.0,
             max_states: 2,
             ..ConductivityOpts::default()
@@ -908,7 +907,7 @@ use std::slice::from_ref;
             "the capped trace",
         );
         let trace = found.truncation.expect("capped thermal trace");
-        assert_eq!(trace.beta, consts::LN_2);
+        assert_eq!(trace.beta, LN_2);
         assert_eq!(trace.kept_states, 2);
         assert!(trace.capped);
         assert!(trace.emin.abs() < 1e-12);

@@ -10,6 +10,6 @@ mod ltlm;
 mod reduce;
 mod types;
 
-pub use ltlm::ltlm;
-
 pub use types::{LtlmOpts, LtlmResult};
+
+pub use ltlm::ltlm;

@@ -10,6 +10,6 @@ mod reduce;
 mod tpq;
 mod types;
 
-pub use tpq::canonical_tpq;
-
 pub use types::{TpqOpts, TpqResult, TpqState};
+
+pub use tpq::canonical_tpq;

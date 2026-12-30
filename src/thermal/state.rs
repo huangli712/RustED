@@ -333,6 +333,9 @@ impl ThermalState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::FRAC_1_SQRT_2;
+
+    use std::slice::from_ref;
 
     use fir::rng::{Rng, Xorshift64};
 
@@ -348,7 +351,12 @@ mod tests {
     use crate::diagonalization::{diagonalize, diagonalize_lowest, diagonalize_thermal};
     use crate::entanglement::reduced_thermal;
     use crate::symmetry::build_blocks;
-    use crate::testing::{against_replay, agree_lowest, agree_within, atom, dense_spectrum, distinct, fock_blocks, hermitian, hubbard, hubbard_ring, kept, mixed_blocks, modes, multiplets_of, quarter_level, replay, ring_particle_hole, ring_symmetries, ring_translation, spectra, structured, thermal, total_number};
+    use crate::testing::{
+        against_replay, agree_lowest, agree_within, atom, dense_spectrum, distinct, fock_blocks,
+        hermitian, hubbard, hubbard_ring, kept, mixed_blocks, modes, multiplets_of, quarter_level,
+        replay, ring_particle_hole, ring_symmetries, ring_translation, spectra, structured,
+        thermal, total_number,
+    };
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the
     /// closed forms.
@@ -409,13 +417,8 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.5);
         let all = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
         let n = all.len();
-        let diag = diagonalize(
-            &h,
-            &space,
-            std::slice::from_ref(&all),
-            &DiagonalizationOpts::default(),
-        )
-        .expect("diag");
+        let diag =
+            diagonalize(&h, &space, from_ref(&all), &DiagonalizationOpts::default()).expect("diag");
         let state = ThermalState::new(diag, 3.0).expect("thermal");
         let a = hermitian(n, false, &mut rng);
         let via_matrix = state.expectation_matrix(&all, &a).expect("matrix");
@@ -466,7 +469,7 @@ mod tests {
         let modes = [FactorId::new(0), FactorId::new(1)];
         let sector = Sector::new(&space, &[]).expect("sector");
         let mut column = DenseMat::zeros_shape(4, 1);
-        let scale = std::f64::consts::FRAC_1_SQRT_2;
+        let scale = FRAC_1_SQRT_2;
         column.set(1, 0, Complex::from(scale));
         column.set(2, 0, Complex::I.scale(scale));
         let basis = BlockBasis::Projected(Projection::new(sector, column).expect("projection"));
@@ -668,7 +671,7 @@ mod tests {
             .sum();
         assert_eq!(masked, 2);
         // the reduced density matrix carries the trace that is left
-        let reduced = reduced_thermal(std::slice::from_ref(&up), &cut.state).expect("reduced");
+        let reduced = reduced_thermal(from_ref(&up), &cut.state).expect("reduced");
         let trace: Complex = (0..reduced.nrows())
             .map(|i| reduced.get(i, i))
             .fold(Complex::ZERO, |sum, z| sum + z);
@@ -787,7 +790,7 @@ mod tests {
             n_eigen: 2,
             ..EigensolverOpts::default()
         };
-        let low = diagonalize_lowest(h, space, std::slice::from_ref(block), &opts).expect("lowest");
+        let low = diagonalize_lowest(h, space, from_ref(block), &opts).expect("lowest");
         let found = &low.blocks[0];
         assert_eq!(found.evals.len(), 2);
         assert_eq!(found.evecs[0].len(), dim);
@@ -796,8 +799,7 @@ mod tests {
             assert!(*r <= 1e-10 * (1.0 + e.abs()), "the residual {r}");
         }
         let thermal =
-            diagonalize_thermal(h, space, std::slice::from_ref(block), 5.0, 1e-8, 3, &opts)
-                .expect("thermal");
+            diagonalize_thermal(h, space, from_ref(block), 5.0, 1e-8, 3, &opts).expect("thermal");
         let kept = &thermal.blocks[0];
         assert!(
             !kept.evals.is_empty() && kept.evals.len() <= 3,
@@ -860,7 +862,7 @@ mod tests {
         let full = diagonalize_thermal(
             h,
             space,
-            std::slice::from_ref(block),
+            from_ref(block),
             5.0,
             0.0,
             dim,
@@ -960,8 +962,7 @@ mod tests {
                     continue;
                 }
                 momenta += 1;
-                let low = diagonalize_lowest(h, space, std::slice::from_ref(&block), &opts)
-                    .expect("lowest");
+                let low = diagonalize_lowest(h, space, from_ref(&block), &opts).expect("lowest");
                 lowest = lowest.min(low.blocks[0].evals[0]);
                 check_entries(space, h, &block, &n0);
                 if numbers == [3, 2] && k < 2 {
@@ -985,16 +986,15 @@ mod tests {
             Translation::new(space, &half, &ring_translation(&model, sites)).expect("translation");
         for k in [1usize, 2] {
             let block = BlockBasis::Projected(translation.projection(k).expect("projection"));
-            let lanczos =
-                diagonalize_lowest(h, space, std::slice::from_ref(&block), &opts).expect("lanczos");
+            let lanczos = diagonalize_lowest(h, space, from_ref(&block), &opts).expect("lanczos");
             let davidson = EigensolverOpts {
                 n_eigen: 2,
                 method: EigenMethod::Davidson,
                 davidson_block_size: 2,
                 ..opts.clone()
             };
-            let davidson = diagonalize_lowest(h, space, std::slice::from_ref(&block), &davidson)
-                .expect("davidson");
+            let davidson =
+                diagonalize_lowest(h, space, from_ref(&block), &davidson).expect("davidson");
             let (by_davidson, by_lanczos) = (
                 distinct(&davidson.blocks[0].evals),
                 distinct(&lanczos.blocks[0].evals),
@@ -1081,7 +1081,7 @@ mod tests {
                 let full = diagonalize_thermal(
                     h,
                     space,
-                    std::slice::from_ref(&block),
+                    from_ref(&block),
                     5.0,
                     0.0,
                     dim,

@@ -18,12 +18,13 @@ use crate::thermal::ftlm::plan::{FtlmCall, FtlmRunPolicy};
 use crate::thermal::ftlm::reduce::UnshardedSamples;
 
 use crate::budget::uncountable;
-#[cfg(test)]
-use crate::sampling::concurrency;
 use crate::sampling::start_count;
 use crate::thermal::ftlm::block::take_block_ftlm;
 use crate::thermal::ftlm::plan::check_ftlm;
 use crate::thermal::ftlm::reduce::assemble;
+
+#[cfg(test)]
+use crate::sampling::concurrency;
 
 /// The thermodynamic sums and the expectation values of the Hermitian
 /// `observables` of the Hamiltonian `h` on the Fock `blocks` of `space`
@@ -174,10 +175,11 @@ mod tests {
 
     use std::time::Instant;
 
+    use std::slice::from_ref;
+
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
 
-    use super::super::tail::Tail;
     use crate::assembly::Action;
     use crate::blocks::{BlockBasis, Projection, ProjectionRepr};
     use crate::dense::MatrixExt;
@@ -186,14 +188,13 @@ mod tests {
     use crate::operators::Elem;
     use crate::symmetry::{SymmetryMethod, Translation};
     use crate::thermal::ThermalState;
+    use crate::thermal::ftlm::tail::Tail;
     use crate::thermal::storage::BasisStorage;
 
-    use super::super::plan::DISPATCHED;
     use crate::blocks::PARALLEL_ROWS;
     use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
+    use crate::thermal::ftlm::plan::DISPATCHED;
 
-    use super::super::contribute::contribution_bytes;
-    use super::super::tail::{ftlm_tail, tail_within};
     use crate::budget::dense;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
@@ -203,6 +204,8 @@ mod tests {
         action_within, chain, close_loosely, fock_blocks, hermitian_action, hubbard, hubbard_ring,
         ring_symmetries, ring_translation, structured, table_bytes, total_number, within_relative,
     };
+    use crate::thermal::ftlm::contribute::contribution_bytes;
+    use crate::thermal::ftlm::tail::{ftlm_tail, tail_within};
     use crate::thermal::storage::{path, sample_peak};
 
     /// The exact `<H>` and `<O>` of the Fock `sector` at the inverse
@@ -236,15 +239,7 @@ mod tests {
             ..FtlmOpts::default()
         };
         let betas = [0.0, 0.7, 5.0];
-        let found = ftlm(
-            &h,
-            &space,
-            &blocks,
-            &betas,
-            std::slice::from_ref(&op),
-            &opts,
-        )
-        .expect("ftlm");
+        let found = ftlm(&h, &space, &blocks, &betas, from_ref(&op), &opts).expect("ftlm");
         let dense =
             diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
         let dimension: f64 = blocks.iter().map(|basis| basis.sector().len() as f64).sum();
@@ -321,16 +316,8 @@ mod tests {
                 seed,
                 ..FtlmOpts::default()
             };
-            let found = ftlm(
-                h,
-                space,
-                &blocks,
-                &[beta],
-                std::slice::from_ref(&bond),
-                &opts,
-            )
-            .expect("ftlm")[0]
-                .clone();
+            let found =
+                ftlm(h, space, &blocks, &[beta], from_ref(&bond), &opts).expect("ftlm")[0].clone();
             let missed = (found.energy.mean - energy).abs();
             assert!(
                 missed <= 4.0 * found.energy.error,
@@ -435,7 +422,7 @@ mod tests {
                 &space,
                 &blocks,
                 &[2.0],
-                std::slice::from_ref(&op),
+                from_ref(&op),
                 &FtlmOpts {
                     samples,
                     krylov: 64,
@@ -591,7 +578,7 @@ mod tests {
                 &space,
                 &blocks,
                 &one,
-                std::slice::from_ref(&leaving),
+                from_ref(&leaving),
                 &FtlmOpts::default()
             )
             .is_err()
@@ -901,7 +888,7 @@ mod tests {
             &space,
             &blocks,
             &[1.0],
-            std::slice::from_ref(&op),
+            from_ref(&op),
             &FtlmOpts {
                 samples: 2,
                 krylov: 4,
@@ -1041,7 +1028,7 @@ mod tests {
             &space,
             &blocks,
             &[1.0],
-            std::slice::from_ref(&many),
+            from_ref(&many),
             &opts,
             FtlmRunPolicy {
                 limits: MemoryLimits {
@@ -1254,7 +1241,7 @@ mod tests {
         let dense = diagonalize(
             h,
             space,
-            std::slice::from_ref(&reference),
+            from_ref(&reference),
             &DiagonalizationOpts::default(),
         )
         .expect("dense");
@@ -1276,7 +1263,7 @@ mod tests {
         let found = ftlm(
             h,
             space,
-            std::slice::from_ref(block),
+            from_ref(block),
             &[beta],
             &[],
             &FtlmOpts {
@@ -1405,7 +1392,7 @@ mod tests {
         let dense = diagonalize(
             h,
             space,
-            std::slice::from_ref(&reference),
+            from_ref(&reference),
             &DiagonalizationOpts::default(),
         )
         .expect("dense");
@@ -1428,7 +1415,7 @@ mod tests {
         let found = ftlm(
             h,
             space,
-            std::slice::from_ref(&block),
+            from_ref(&block),
             &[beta],
             &[],
             &FtlmOpts {

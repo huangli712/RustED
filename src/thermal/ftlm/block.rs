@@ -171,27 +171,30 @@ fn operator<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::complex::Complex;
-        use fir::linalg::DenseMat;
-        use fir::sparse::Csr;
+    use fir::linalg::DenseMat;
+    use fir::sparse::Csr;
 
-    use super::super::options::FtlmOpts;
-        use crate::assembly::Action;
-        use crate::blocks::{BlockBasis, ProjectionRepr, Transform};
+    use crate::assembly::Action;
+    use crate::blocks::{BlockBasis, ProjectionRepr, Transform};
     use crate::dense::MatrixExt;
     use crate::hilbert::Spin;
     use crate::operators::Elem;
     use crate::sampling::StartKind;
     use crate::symmetry::SymmetryMethod;
+    use crate::thermal::ftlm::options::FtlmOpts;
     use crate::thermal::storage::BasisStorage;
 
-    use super::super::contribute::contribute;
-    use super::super::ftlm::ftlm;
     use crate::dense::eigh;
     use crate::sampling::random_unit;
     use crate::symmetry::build_blocks;
-    use crate::testing::{close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number};
+    use crate::testing::{
+        close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
+    };
+    use crate::thermal::ftlm::contribute::contribute;
+    use crate::thermal::ftlm::ftlm::ftlm;
 
     /// The action through the sparse matrix of the dense `matrix`: the
     /// transition-table representation of a block assembled by
@@ -246,15 +249,7 @@ mod tests {
             ..FtlmOpts::default()
         };
         let betas = [0.3, 2.0];
-        let found = ftlm(
-            &h,
-            &space,
-            &blocks,
-            &betas,
-            std::slice::from_ref(&op),
-            &opts,
-        )
-        .expect("ftlm");
+        let found = ftlm(&h, &space, &blocks, &betas, from_ref(&op), &opts).expect("ftlm");
         // the ground energy, the reference of the dense sums
         let e_ref = blocks
             .iter()
@@ -412,7 +407,7 @@ mod tests {
                 for (i, start) in starts.iter().enumerate() {
                     let a = contribute(
                         &online,
-                        std::slice::from_ref(&online_n0),
+                        from_ref(&online_n0),
                         start,
                         krylov.min(dim),
                         &betas,
@@ -421,7 +416,7 @@ mod tests {
                     .expect("contribute");
                     let b = contribute(
                         &table,
-                        std::slice::from_ref(&table_n0),
+                        from_ref(&table_n0),
                         start,
                         krylov.min(dim),
                         &betas,

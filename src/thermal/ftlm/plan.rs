@@ -5,15 +5,15 @@
 // Purpose : the inputs and validation of a finite-temperature Lanczos run
 //
 
-#[cfg(test)]
-use std::cell::RefCell;
-
 use crate::budget::MemoryLimits;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::StartKind;
 use crate::thermal::ftlm::options::FtlmOpts;
+
+#[cfg(test)]
+use std::cell::RefCell;
 
 #[cfg(test)]
 use crate::thermal::storage::BasisStorage;

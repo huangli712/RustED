@@ -221,6 +221,7 @@ pub fn canonical_tpq(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
@@ -234,7 +235,9 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::sampling::gaussian_start;
-    use crate::testing::{applied, chain, close, fock_blocks, hopping, hubbard, overlap, thermal, thermodynamics};
+    use crate::testing::{
+        applied, chain, close, fock_blocks, hopping, hubbard, overlap, thermal, thermodynamics,
+    };
     use crate::thermal::ftlm;
 
     /// The mean of `values` and the spread around it.
@@ -468,15 +471,8 @@ mod tests {
             keep: Some((0, 0)),
             ..TpqOpts::default()
         };
-        let found = canonical_tpq(
-            &h,
-            &space,
-            &blocks,
-            &betas,
-            std::slice::from_ref(&observable),
-            &opts,
-        )
-        .expect("canonical_tpq");
+        let found = canonical_tpq(&h, &space, &blocks, &betas, from_ref(&observable), &opts)
+            .expect("canonical_tpq");
         assert_eq!(found.states.len(), betas.len());
         let dense = h.assemble(&space, &whole, &whole, 0.0).expect("assemble");
         let dense_o = observable
@@ -524,7 +520,7 @@ mod tests {
             &space,
             &blocks,
             &betas,
-            std::slice::from_ref(&observable),
+            from_ref(&observable),
             &TpqOpts {
                 keep: None,
                 ..opts.clone()
@@ -557,15 +553,8 @@ mod tests {
             seed: 7,
             ..TpqOpts::default()
         };
-        let found = canonical_tpq(
-            &h,
-            &space,
-            &blocks,
-            &betas,
-            std::slice::from_ref(&observable),
-            &opts,
-        )
-        .expect("canonical_tpq");
+        let found = canonical_tpq(&h, &space, &blocks, &betas, from_ref(&observable), &opts)
+            .expect("canonical_tpq");
         let dense = h.assemble(&space, &whole, &whole, 0.0).expect("assemble");
         let dense_o = observable
             .assemble(&space, &whole, &whole, 0.0)
@@ -798,7 +787,7 @@ mod tests {
             &space,
             &blocks,
             &one,
-            std::slice::from_ref(&not_hermitian),
+            from_ref(&not_hermitian),
             &TpqOpts::default(),
         ) {
             Err(Error::InvalidInput(message)) => {
@@ -813,7 +802,7 @@ mod tests {
         let leaving = Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(0))]);
         assert!(refused(
             &one,
-            std::slice::from_ref(&leaving),
+            from_ref(&leaving),
             &TpqOpts::default(),
             "canonical_tpq: the observable 0 cannot be taken"
         ));

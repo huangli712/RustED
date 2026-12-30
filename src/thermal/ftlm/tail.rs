@@ -254,8 +254,8 @@ mod tests {
 
     use crate::blocks::BlockBasis;
 
-    use super::super::plan::DISPATCHED;
     use crate::budget::DENSE_BUDGET;
+    use crate::thermal::ftlm::plan::DISPATCHED;
 
     use crate::dense::eigh;
     use crate::testing::{close_loosely, fock_blocks, hermitian_action, hubbard, table_bytes};

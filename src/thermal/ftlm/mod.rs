@@ -15,10 +15,10 @@ mod plan;
 mod reduce;
 mod tail;
 
+pub use options::FtlmOpts;
+pub use part::FtlmPart;
+
 pub use ftlm::ftlm;
 pub use merge::ftlm_merge;
 pub use part::ftlm_part;
 pub use tail::ftlm_tail;
-
-pub use options::FtlmOpts;
-pub use part::FtlmPart;

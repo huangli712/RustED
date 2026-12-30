@@ -258,27 +258,25 @@ fn part_within(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::complex::Complex;
     use fir::parallel::Shard;
 
-    use super::super::plan::FtlmRunPolicy;
-    use super::super::tail::Tail;
     use crate::assembly::Action;
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, FactorId, Sector, Spin};
     use crate::operators::Elem;
     use crate::symmetry::{SymmetryMethod, Translation};
+    use crate::thermal::ftlm::plan::FtlmRunPolicy;
+    use crate::thermal::ftlm::tail::Tail;
     use crate::thermal::storage::BasisStorage;
 
-    use super::super::plan::DISPATCHED;
     use crate::blocks::PARALLEL_ROWS;
     use crate::budget::DENSE_BUDGET;
+    use crate::thermal::ftlm::plan::DISPATCHED;
 
-    use super::super::ftlm::{ftlm, ftlm_as, ftlm_within};
-    use super::super::merge::{ftlm_merge, gather};
-    use super::super::tail::tail_as;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::sampling::concurrency;
@@ -287,6 +285,9 @@ mod tests {
         action_within, fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation,
         total_number, within_relative,
     };
+    use crate::thermal::ftlm::ftlm::{ftlm, ftlm_as, ftlm_within};
+    use crate::thermal::ftlm::merge::{ftlm_merge, gather};
+    use crate::thermal::ftlm::tail::tail_as;
     use crate::thermal::storage::sample_peak;
 
     /// Through the entries the rows path and the transition table give
@@ -682,7 +683,7 @@ mod tests {
         assert_eq!((all.len(), full.len()), (17, 4));
         assert_eq!(ftlm_merge(&all).expect("merge"), whole);
         assert_eq!(ftlm_merge(&full).expect("merge"), whole);
-        match ftlm_merge(std::slice::from_ref(&all[4])) {
+        match ftlm_merge(from_ref(&all[4])) {
             Err(Error::InvalidInput(message)) => assert!(
                 message
                     .contains("the block 0 misses 4 of its 4 start vectors, none of them is here"),
@@ -694,7 +695,7 @@ mod tests {
         let nothing =
             ftlm_part(&h, &space, &[], &betas, &observables, &opts, Shard::whole()).expect("part");
         assert!(nothing.blocks.is_empty() && nothing.samples.is_empty());
-        match ftlm_merge(std::slice::from_ref(&nothing)) {
+        match ftlm_merge(from_ref(&nothing)) {
             Err(Error::InvalidInput(message)) => {
                 assert!(message.contains("hold no state"), "{message}")
             }
@@ -808,7 +809,7 @@ mod tests {
         let _ = ftlm_within(
             &h,
             &space,
-            std::slice::from_ref(&two[1]),
+            from_ref(&two[1]),
             &betas,
             &observables,
             &opts,
@@ -1086,7 +1087,7 @@ mod tests {
         );
         // a shard missing: half of the start vectors of every block
         refused(
-            std::slice::from_ref(&parts[0]),
+            from_ref(&parts[0]),
             "the block 0 misses 2 of its 4 start vectors, the numbers [1, 3]",
         );
         // a whole block absent: eight shards of two blocks, the first
@@ -1101,7 +1102,7 @@ mod tests {
             [(0, 0)]
         );
         refused(
-            std::slice::from_ref(&eight[0]),
+            from_ref(&eight[0]),
             "the block 0 misses 3 of its 4 start vectors, the numbers [1, 2, 3], the block 1 misses 4 of its 4 start vectors, none of them is here",
         );
         // traces: a row missing, a number missing, one that is not finite
@@ -1207,28 +1208,19 @@ mod tests {
         // Momentum alone does not separate the half-filled singlets.
         // A thermal trace cannot count their intersection twice.
         assert!(matches!(
-            ftlm(h, space, &blocks, &betas, std::slice::from_ref(&n0), &opts),
+            ftlm(h, space, &blocks, &betas, from_ref(&n0), &opts),
             Err(Error::InvalidInput(message)) if message.contains("overlap")
         ));
         assert!(matches!(
-            ftlm_part(h, space, &blocks, &betas, std::slice::from_ref(&n0), &opts, Shard::new(0, 3)),
+            ftlm_part(h, space, &blocks, &betas, from_ref(&n0), &opts, Shard::new(0, 3)),
             Err(Error::InvalidInput(message)) if message.contains("overlap")
         ));
         let other = Sector::new(space, &[Charge::NUp(2), Charge::NDown(3)]).expect("sector");
         let momentum =
             Translation::new(space, &other, &ring_translation(&model, sites)).expect("translation");
         blocks[1] = BlockBasis::Projected(momentum.projection(1).expect("projection"));
-        let whole =
-            ftlm(h, space, &blocks, &betas, std::slice::from_ref(&n0), &opts).expect("whole");
-        let parts = parts_of(
-            h,
-            space,
-            &blocks,
-            &betas,
-            std::slice::from_ref(&n0),
-            &opts,
-            3,
-        );
+        let whole = ftlm(h, space, &blocks, &betas, from_ref(&n0), &opts).expect("whole");
+        let parts = parts_of(h, space, &blocks, &betas, from_ref(&n0), &opts, 3);
         assert_eq!(ftlm_merge(&parts).expect("merge"), whole);
     }
 }

@@ -200,6 +200,7 @@ pub fn ltlm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::EigensolverOpts;
@@ -208,7 +209,10 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::sampling::gaussian_start;
-    use crate::testing::{applied, atom, chain, close, fock_blocks, hopping, hubbard, overlap, thermal, thermodynamics};
+    use crate::testing::{
+        applied, atom, chain, close, fock_blocks, hopping, hubbard, overlap, thermal,
+        thermodynamics,
+    };
     use crate::thermal::ftlm;
 
     /// `S^z_0 S^z_1` between the first two sites of a chain of spins.
@@ -343,15 +347,7 @@ mod tests {
             },
             ..LtlmOpts::default()
         };
-        let found = ltlm(
-            &h,
-            &space,
-            &blocks,
-            &betas,
-            std::slice::from_ref(&observable),
-            &opts,
-        )
-        .expect("ltlm");
+        let found = ltlm(&h, &space, &blocks, &betas, from_ref(&observable), &opts).expect("ltlm");
         let low = found.low.as_ref().expect("enumerated");
         assert_eq!(low.blocks[0].evals.len(), 1);
         let (energy, state) = (low.blocks[0].evals[0], low.blocks[0].evecs[0].clone());
@@ -364,7 +360,7 @@ mod tests {
         let (e, v) = eigh(&matrix).expect("eigh");
         // the same start vectors as the call took
         let starts: Vec<Vec<Complex>> = (0..opts.samples)
-            .map(|r| gaussian_start(opts.seed, 0, r, dim, std::slice::from_ref(&state)))
+            .map(|r| gaussian_start(opts.seed, 0, r, dim, from_ref(&state)))
             .collect();
         // what every start vector adds at every inverse temperature: the
         // partition function, `<psi|H|psi>`, `<psi|H^2|psi>` and
@@ -691,7 +687,7 @@ mod tests {
             &space,
             &blocks,
             &one,
-            std::slice::from_ref(&not_hermitian),
+            from_ref(&not_hermitian),
             &LtlmOpts::default(),
         ) {
             Err(Error::InvalidInput(message)) => {
@@ -706,7 +702,7 @@ mod tests {
         let leaving = Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(0))]);
         assert!(refused(
             &one,
-            std::slice::from_ref(&leaving),
+            from_ref(&leaving),
             &LtlmOpts::default(),
             "ltlm: the observable 0 cannot be taken"
         ));
@@ -796,21 +792,13 @@ mod tests {
             krylov: 30,
             ..LtlmOpts::default()
         };
-        let stored = ltlm(
-            h,
-            space,
-            &blocks,
-            &[6.0],
-            std::slice::from_ref(&observable),
-            &opts,
-        )
-        .expect("ltlm");
+        let stored = ltlm(h, space, &blocks, &[6.0], from_ref(&observable), &opts).expect("ltlm");
         let free = ltlm(
             h,
             space,
             &blocks,
             &[6.0],
-            std::slice::from_ref(&observable),
+            from_ref(&observable),
             &LtlmOpts {
                 budget: 10_000,
                 ..opts.clone()
