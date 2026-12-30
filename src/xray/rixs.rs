@@ -248,7 +248,7 @@ pub fn rixs_lanczos(
             let (_, solutions) =
                 path.propagated(&absorption, &block.basis, &block.evecs, m, &shifts)?;
             for (i, x) in solutions.iter().enumerate() {
-                let back = emission.back(x);
+                let back = emission.apply_outgoing(x);
                 for (r, final_block) in first.blocks().iter().enumerate() {
                     for (scattered, &final_energy) in emission
                         .amplitudes(r, &back)
@@ -351,7 +351,7 @@ pub fn rixs_transient(
     // initial eigenstate, at one energy loss
     let mut paths = Vec::new();
     for (p, block) in first.blocks().iter().enumerate() {
-        let density = rho.rho(p).expect("a block of the spectrum");
+        let density = rho.density_matrix(p).expect("a block of the spectrum");
         let absorption = first.cross(hole, d_in, p, 0.0)?;
         for (i, &omega) in opts.omega_in.iter().enumerate() {
             // `R_nm = <n| D_in |m> / (omega_in - edge - (E_n - E_m) + i gamma_h)`
@@ -453,8 +453,8 @@ mod tests {
     };
 
     use crate::testing::{
-        absorption, agree_within_peak, blocks, coherent_levels, dense_rixs, diagonal, excitation,
-        fermions, ion, number_operator, pair, slices_agree,
+        absorption, blocks, close_within_peak, coherent_levels, dense_rixs, diagonal, excitation,
+        fermions, ion, number_operator, pair, reals_close,
     };
 
     /// Whether every intensity of `found` is its `expected` one within
@@ -468,7 +468,7 @@ mod tests {
                 .intensity
                 .iter()
                 .zip(&expected.intensity)
-                .all(|(a, b)| slices_agree(a, b, tolerance))
+                .all(|(a, b)| reals_close(a, b, tolerance))
     }
 
     /// The Hubbard atom over a core shell: the valence orbital `(0, 1)`
@@ -1077,13 +1077,13 @@ mod tests {
         let plain_xas = xas_transient(&plain, &hole, &d, &xas_opts).expect("xas_transient");
         let turned_xas = xas_transient(&turned, &hole, &d, &xas_opts).expect("xas_transient");
         let bare_xas = xas_transient(&bare, &hole, &d, &xas_opts).expect("xas_transient");
-        assert!(slices_agree(
+        assert!(reals_close(
             &plain_xas.intensity,
             &turned_xas.intensity,
             1e-12
         ));
         // the coherences count
-        assert!(!slices_agree(
+        assert!(!reals_close(
             &plain_xas.intensity,
             &bare_xas.intensity,
             1e-3
@@ -1378,7 +1378,7 @@ mod tests {
             .zip(&two_xas.intensity)
             .map(|(a, b)| 0.5 * (a + b))
             .collect();
-        assert!(slices_agree(&mixed_xas.intensity, &mean, 1e-12));
+        assert!(reals_close(&mixed_xas.intensity, &mean, 1e-12));
         let rixs_opts = options(Broadening::Lorentzian(0.15));
         let mixed_rixs =
             rixs_transient(&mixed, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs_transient");
@@ -1470,7 +1470,7 @@ mod tests {
         .expect("xas_lanczos");
         assert!(expected.intensity.iter().all(|i| i.is_finite()));
         assert!(expected.intensity.iter().fold(0.0_f64, |p, &x| p.max(x)) > 0.1);
-        assert!(agree_within_peak(
+        assert!(close_within_peak(
             &found.intensity,
             &expected.intensity,
             1e-10
@@ -1510,7 +1510,7 @@ mod tests {
             .fold(0.0_f64, |p, &x| p.max(x));
         assert!(peak > 1e-3);
         for (a, b) in found.intensity.iter().zip(&expected.intensity) {
-            assert!(agree_within_peak(a, b, 1e-10));
+            assert!(close_within_peak(a, b, 1e-10));
         }
         // a hole block without a state
         let void = BlockBasis::Fock(

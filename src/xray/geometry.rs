@@ -268,7 +268,7 @@ pub fn rotated_scattering(
 }
 
 /// The real vector `v` as a complex one.
-pub(super) fn complex(v: [f64; 3]) -> [Complex; 3] {
+pub(super) fn to_complex(v: [f64; 3]) -> [Complex; 3] {
     v.map(Complex::from)
 }
 

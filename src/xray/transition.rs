@@ -218,7 +218,7 @@ mod tests {
     use crate::dense::with_spin;
     use crate::diagonalization::diagonalize;
     use crate::testing::ion;
-    use crate::xray::geometry::complex;
+    use crate::xray::geometry::to_complex;
     use crate::xray::lines::thermal_lines;
     use crate::xray::multipole::absorption;
     use crate::xray::operators::{incoming_operators, outgoing_channels, outgoing_operators};
@@ -439,7 +439,7 @@ mod tests {
                 assert_eq!(found.len(), 1);
                 // the polarization vector the channel carries
                 let epsilon = match light {
-                    IncidentLight::Linear { epsilon } => complex(*epsilon),
+                    IncidentLight::Linear { epsilon } => to_complex(*epsilon),
                     IncidentLight::Circular { handedness, .. } => [
                         Complex::from(FRAC_1_SQRT_2),
                         Complex::new(0.0, f64::from(*handedness) * FRAC_1_SQRT_2),

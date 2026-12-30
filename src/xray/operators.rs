@@ -22,7 +22,7 @@ use crate::xray::transition::{Transition, TransitionKind};
 
 use crate::xray::geometry::TOLERANCE;
 
-use crate::xray::geometry::{complex, plane_reference};
+use crate::xray::geometry::{plane_reference, to_complex};
 use crate::xray::multipole::absorption;
 use crate::xray::transition::shells;
 
@@ -54,7 +54,7 @@ fn incoming_channels(
                 return Err(refuse(&format!("{what} needs the direction")));
             }
             (
-                vec![complex(*epsilon)],
+                vec![to_complex(*epsilon)],
                 direction.unwrap_or([0.0, 0.0, 1.0]),
             )
         }
@@ -88,9 +88,9 @@ fn incoming_channels(
             }
             (
                 vec![
-                    complex([1.0, 0.0, 0.0]),
-                    complex([0.0, 1.0, 0.0]),
-                    complex([0.0, 0.0, 1.0]),
+                    to_complex([1.0, 0.0, 0.0]),
+                    to_complex([0.0, 1.0, 0.0]),
+                    to_complex([0.0, 0.0, 1.0]),
                 ],
                 [0.0, 0.0, 1.0],
             )
@@ -100,7 +100,7 @@ fn incoming_channels(
                 return Err(refuse("unpolarized light needs the direction"));
             };
             let (first, second) = transverse(k);
-            (vec![complex(first), complex(second)], k)
+            (vec![to_complex(first), to_complex(second)], k)
         }
     })
 }
@@ -208,9 +208,9 @@ pub(super) fn outgoing_channels(
     let direction = from_fn(|i| cos * incoming[i] + sin * reference[i]);
     let pi = cross(direction, sigma);
     let polarizations = match geometry.analysis {
-        PolarizationAnalyzer::Sigma => vec![complex(sigma)],
-        PolarizationAnalyzer::Pi => vec![complex(pi)],
-        PolarizationAnalyzer::Unanalyzed => vec![complex(sigma), complex(pi)],
+        PolarizationAnalyzer::Sigma => vec![to_complex(sigma)],
+        PolarizationAnalyzer::Pi => vec![to_complex(pi)],
+        PolarizationAnalyzer::Unanalyzed => vec![to_complex(sigma), to_complex(pi)],
         PolarizationAnalyzer::Circular { handedness } => {
             if !matches!(handedness, 1 | -1) {
                 return Err(refuse("the handedness is `+1` or `-1`"));

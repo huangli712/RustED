@@ -102,7 +102,7 @@ impl Emission {
     }
 
     /// `D_out |x>` over the union of the final blocks.
-    pub(super) fn back(&self, x: &[Complex]) -> Vec<Complex> {
+    pub(super) fn apply_outgoing(&self, x: &[Complex]) -> Vec<Complex> {
         self.operator.mat_vec(x)
     }
 

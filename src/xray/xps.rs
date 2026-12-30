@@ -127,7 +127,7 @@ pub fn xps_transient(
     let mut row = Vec::new();
     for core in cores {
         for (p, block) in first.blocks().iter().enumerate() {
-            let density = rho.rho(p).expect("a block of the spectrum");
+            let density = rho.density_matrix(p).expect("a block of the spectrum");
             for (q, matrix) in first.cross(final_spectrum, core, p, 0.0)? {
                 let target = &final_spectrum.blocks()[q];
                 for (f, &final_energy) in target.evals.iter().enumerate() {
@@ -826,7 +826,7 @@ mod tests {
             vec![(0.25, 0, state(0)), (0.5, 0, state(1))],
         )
         .expect("the transient state");
-        let density = rho.rho(0).expect("a block");
+        let density = rho.density_matrix(0).expect("a block");
         assert_eq!(density.ncols(), n);
         assert!((density.get(0, 0).re - 0.25).abs() <= 1e-14);
         assert!((density.get(1, 1).re - 0.5).abs() <= 1e-14);

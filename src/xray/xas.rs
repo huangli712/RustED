@@ -261,7 +261,7 @@ pub fn xas_transient(
     // eigenstate, at one energy
     let mut row = Vec::new();
     for (p, block) in first.blocks().iter().enumerate() {
-        let density = rho.rho(p).expect("a block of the spectrum");
+        let density = rho.density_matrix(p).expect("a block of the spectrum");
         for (q, matrix) in first.cross(hole, d, p, 0.0)? {
             let target = &hole.blocks()[q];
             for (n, &energy) in target.evals.iter().enumerate() {
@@ -316,8 +316,8 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::testing::{
-        absorption, agree_within_peak, blocks, coherent_levels, diagonal, excitation, fermions,
-        number_operator, pair, random, slices_agree,
+        absorption, blocks, close_within_peak, coherent_levels, diagonal, excitation, fermions,
+        number_operator, pair, random, reals_close,
     };
     use crate::xray::{incoming_operators, rixs, rixs_transient, spectroscopy_sectors};
 
@@ -403,7 +403,7 @@ mod tests {
         assert_eq!(found.omega, omega);
         let expected: Vec<f64> = omega.iter().map(|&w| gaussian(w - 4.0, 0.1)).collect();
         assert!(
-            slices_agree(&found.intensity, &expected, 1e-14),
+            reals_close(&found.intensity, &expected, 1e-14),
             "the Gaussian"
         );
         assert!((trapezoid(&found.intensity, 0.01) - 1.0).abs() <= 1e-12);
@@ -418,7 +418,7 @@ mod tests {
             .map(|&w| lorentzian(w - 4.0, 0.0, 0.2))
             .collect();
         assert!(
-            slices_agree(&found.intensity, &expected, 1e-14),
+            reals_close(&found.intensity, &expected, 1e-14),
             "the Lorentzian"
         );
 
@@ -430,7 +430,7 @@ mod tests {
         };
         let found = xas(&initial, &second, &d, &opts).expect("xas");
         let expected: Vec<f64> = omega.iter().map(|&w| gaussian(w - 5.5, 0.1)).collect();
-        assert!(slices_agree(&found.intensity, &expected, 1e-14), "the edge");
+        assert!(reals_close(&found.intensity, &expected, 1e-14), "the edge");
     }
 
     /// One line at `4` is observed at `5`. The line and the imaginary
@@ -462,7 +462,7 @@ mod tests {
         let lanczos = |opts: &XasOpts| xas_lanczos(&initial, &h, &space, &holes, &d, opts, &solver);
         let plain = diagonal(&opts).expect("constant width");
         let shifted = lanczos(&opts).expect("constant shift");
-        assert!(slices_agree(&plain.intensity, &shifted.intensity, 1e-14));
+        assert!(reals_close(&plain.intensity, &shifted.intensity, 1e-14));
 
         let table = vec![(4.0, 0.1), (5.0, 0.5)];
         let lines = opts
@@ -548,7 +548,7 @@ mod tests {
                 2.0 * empty * gaussian(w - low, 0.05) + 2.0 * occupied * gaussian(w - high, 0.05)
             })
             .collect();
-        assert!(slices_agree(&found.intensity, &expected, 1e-13));
+        assert!(reals_close(&found.intensity, &expected, 1e-13));
         // the integrated intensities: below `7.6` the low line, above
         // the high one, the point `920` being `7.6`
         let (below, above) = found.intensity.split_at(920);
@@ -583,7 +583,7 @@ mod tests {
             .iter()
             .map(|&w| 2.0 * occupied * gaussian(w - high, 0.05))
             .collect();
-        assert!(slices_agree(&found.intensity, &expected, 1e-13));
+        assert!(reals_close(&found.intensity, &expected, 1e-13));
     }
 
     /// The collector gives the lines of the absorption: the core-hole
@@ -744,21 +744,21 @@ mod tests {
         for light in &linear {
             let found = spectrum(light, None);
             // each linear channel is the isotropic spectrum
-            assert!(slices_agree(&found, &isotropic, 1e-12), "{light:?}");
+            assert!(reals_close(&found, &isotropic, 1e-12), "{light:?}");
             for (a, &f) in average.iter_mut().zip(&found) {
                 *a += f / 3.0;
             }
         }
-        assert!(slices_agree(&average, &isotropic, 1e-14));
+        assert!(reals_close(&average, &isotropic, 1e-14));
         let axis = [0.0, 0.0, 1.0];
         let found = spectrum(&IncidentLight::Unpolarized, Some(axis));
-        assert!(slices_agree(&found, &isotropic, 1e-12));
+        assert!(reals_close(&found, &isotropic, 1e-12));
         let diagonal = 1.0 / 3.0_f64.sqrt();
         let found = spectrum(
             &IncidentLight::Unpolarized,
             Some([diagonal, diagonal, diagonal]),
         );
-        assert!(slices_agree(&found, &isotropic, 1e-12));
+        assert!(reals_close(&found, &isotropic, 1e-12));
         let found = spectrum(
             &IncidentLight::Circular {
                 handedness: 1,
@@ -766,7 +766,7 @@ mod tests {
             },
             None,
         );
-        assert!(slices_agree(&found, &isotropic, 1e-12));
+        assert!(reals_close(&found, &isotropic, 1e-12));
     }
 
     /// An empty or non-finite grid, a width that is not finite and
@@ -891,7 +891,7 @@ mod tests {
             .map(|&w| lorentzian(w - 1.0, 0.0, 0.3) + lorentzian(w - 3.0, 0.0, 0.3))
             .collect();
         assert!(
-            slices_agree(&plain.intensity, &expected, 1e-13),
+            reals_close(&plain.intensity, &expected, 1e-13),
             "the width of the broadening"
         );
 
@@ -905,7 +905,7 @@ mod tests {
             .map(|&w| lorentzian(w - 1.0, 0.0, 0.2) + lorentzian(w - 3.0, 0.0, 0.4))
             .collect();
         assert!(
-            slices_agree(&found.intensity, &expected, 1e-13),
+            reals_close(&found.intensity, &expected, 1e-13),
             "the table of the widths"
         );
         // `omega = 2` is the `600`-th point
@@ -1100,7 +1100,7 @@ mod tests {
         ];
         for rho in &matrices {
             let found = xas_transient(rho, &hole, &d, &xas_opts).expect("xas_transient");
-            assert!(slices_agree(
+            assert!(reals_close(
                 &found.intensity,
                 &expected_xas.intensity,
                 1e-12
@@ -1108,7 +1108,7 @@ mod tests {
             let found =
                 rixs_transient(rho, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs_transient");
             for (a, b) in found.intensity.iter().zip(&expected_rixs.intensity) {
-                assert!(slices_agree(a, b, 1e-12));
+                assert!(reals_close(a, b, 1e-12));
             }
         }
         assert!(matches!(
@@ -1179,7 +1179,7 @@ mod tests {
             })
             .collect();
         assert!(expected.iter().fold(0.0_f64, |p, &x| p.max(x)) > 0.1);
-        assert!(slices_agree(&found.intensity, &expected, 1e-12));
+        assert!(reals_close(&found.intensity, &expected, 1e-12));
     }
 
     /// Two coherent levels: after the quench the state without a core
@@ -1235,10 +1235,7 @@ mod tests {
                     .sum();
             }
             // the coherences count
-            assert!(
-                !slices_agree(&found.intensity, &incoherent, 1e-3),
-                "t = {t}"
-            );
+            assert!(!reals_close(&found.intensity, &incoherent, 1e-3), "t = {t}");
         }
     }
 
@@ -1699,7 +1696,7 @@ mod tests {
             .expect("xas_lanczos");
             assert!(expected.intensity.iter().all(|i| i.is_finite()));
             assert!(
-                agree_within_peak(&found.intensity, &expected.intensity, 1e-8),
+                close_within_peak(&found.intensity, &expected.intensity, 1e-8),
                 "{broadening:?}"
             );
             curves.push(found);
@@ -1722,7 +1719,7 @@ mod tests {
         )
         .expect("xas_lanczos");
         let flat = &curves[2];
-        assert!(!agree_within_peak(&rising.intensity, &flat.intensity, 1e-3));
+        assert!(!close_within_peak(&rising.intensity, &flat.intensity, 1e-3));
         // the higher energies are the broader ones: lower there
         let high = |curve: &SpectralCurve| -> f64 {
             curve

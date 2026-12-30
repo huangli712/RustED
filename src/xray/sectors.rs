@@ -168,7 +168,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::testing::{agree_within_peak, dense_rixs, number_operator, pair};
+    use crate::testing::{close_within_peak, dense_rixs, number_operator, pair};
     use crate::xray::{
         rixs, rixs_lanczos, rixs_transient, xas, xas_lanczos, xas_transient, xas_vibronic,
     };
@@ -687,7 +687,7 @@ mod tests {
         let flat: Vec<f64> = expected.intensity.iter().flatten().copied().collect();
         let found_flat: Vec<f64> = found.intensity.iter().flatten().copied().collect();
         assert!(
-            agree_within_peak(&found_flat, &flat, 1e-10),
+            close_within_peak(&found_flat, &flat, 1e-10),
             "the dense sum"
         );
         // the elastic line is the loss `0`, the first sideband the loss `OMEGA`
@@ -730,7 +730,7 @@ mod tests {
         let found = xas_lanczos(&initial, &h, &space, &holes, &d, &xas_opts, &lanczos)
             .expect("the Lanczos path");
         assert!(
-            agree_within_peak(&found.intensity, &expected.intensity, 1e-9),
+            close_within_peak(&found.intensity, &expected.intensity, 1e-9),
             "the absorption"
         );
         let opts = rixs_options();
@@ -749,7 +749,7 @@ mod tests {
         let flat: Vec<f64> = expected.intensity.iter().flatten().copied().collect();
         let found_flat: Vec<f64> = found.intensity.iter().flatten().copied().collect();
         assert!(
-            agree_within_peak(&found_flat, &flat, 1e-9),
+            close_within_peak(&found_flat, &flat, 1e-9),
             "the scattering"
         );
     }
@@ -789,7 +789,7 @@ mod tests {
         let found = xas_transient(&rho, &hole, &d, &xas_opts).expect("the transient");
         let expected = xas(&initial, &hole, &d, &xas_opts).expect("xas");
         assert!(
-            agree_within_peak(&found.intensity, &expected.intensity, 1e-10),
+            close_within_peak(&found.intensity, &expected.intensity, 1e-10),
             "the absorption"
         );
         let opts = rixs_options();
@@ -798,7 +798,7 @@ mod tests {
         let flat: Vec<f64> = expected.intensity.iter().flatten().copied().collect();
         let found_flat: Vec<f64> = found.intensity.iter().flatten().copied().collect();
         assert!(
-            agree_within_peak(&found_flat, &flat, 1e-10),
+            close_within_peak(&found_flat, &flat, 1e-10),
             "the scattering"
         );
     }

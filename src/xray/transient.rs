@@ -211,7 +211,7 @@ impl TransientState {
 
     /// The density matrix of the block `block`, in the eigenbasis of the
     /// block.
-    pub fn rho(&self, block: usize) -> Option<&DenseMat> {
+    pub fn density_matrix(&self, block: usize) -> Option<&DenseMat> {
         self.rho.get(block)
     }
 }
@@ -350,8 +350,8 @@ mod tests {
             .expect("the transient state");
             let expected = TransientState::from_real_time(&quench, t).expect("the quench");
             let gap = apart(
-                found.rho(0).expect("a block"),
-                expected.rho(0).expect("a block"),
+                found.density_matrix(0).expect("a block"),
+                expected.density_matrix(0).expect("a block"),
             );
             assert!(gap <= 1e-9, "the density matrix at t = {t}: {gap:e}");
             let found = xps_transient(&found, &last, &cores, &xps).expect("the transient");

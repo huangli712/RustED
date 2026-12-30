@@ -144,7 +144,7 @@ mod tests {
 
     /// A non-finite violation must not pass the relative tolerance check.
     #[test]
-    fn non_finite_violation_is_rejected() {
+    fn non_finite_violation_is_refused() {
         let csr = Csr::from_entries(1, 1, vec![(0, 0, Complex::new(f64::NAN, 0.0))]);
         assert!(matches!(
             csr.check_hermitian(),
@@ -157,7 +157,7 @@ mod tests {
     /// with its violation and the tolerance, and so is one whose
     /// violation is small beside a norm beyond the largest number.
     #[test]
-    fn hermiticity() {
+    fn the_hermiticity_check_is_relative_to_the_frobenius_norm_of_the_entries() {
         let value = Complex::new(0.5, 0.25);
         let hermitian = vec![
             (0, 0, Complex::ONE),
