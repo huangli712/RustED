@@ -1,8 +1,9 @@
 //
 // Project : RustED (风荷)
-// File    : src/operators/cache.rs
+// File    : src/operators/table.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : transition tables and cached transitions of an operator block
+// Purpose : transition tables of an operator block and the table an
+//           expression keeps for its block
 //
 
 use fir::complex::Complex;
@@ -32,6 +33,12 @@ pub struct TransitionTable {
 }
 
 impl TransitionTable {
+    /// The table of the `entries`, sorted by `(col, row)` with equal
+    /// positions merged.
+    pub(crate) fn from_entries(entries: Vec<Entry>) -> TransitionTable {
+        TransitionTable { entries }
+    }
+
     /// The merged entries, sorted by `(col, row)`.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
@@ -58,9 +65,8 @@ impl TransitionTable {
         R: Fn(usize) -> Option<usize>,
         C: Fn(usize) -> Option<usize>,
     {
-        TransitionTable {
-            entries: self
-                .entries
+        TransitionTable::from_entries(
+            self.entries
                 .iter()
                 .filter_map(|entry| {
                     Some(Entry {
@@ -70,7 +76,7 @@ impl TransitionTable {
                     })
                 })
                 .collect(),
-        }
+        )
     }
 
     /// The sparse matrix of the table, a block with `rows` rows and
@@ -90,55 +96,28 @@ impl TransitionTable {
     }
 }
 
-/// A transition table precomputed for one block of an expression.
+/// A transition table precomputed for the block of one sector of an
+/// expression, at every time.
 #[derive(Clone)]
-pub(crate) struct CachedTransitions {
+pub(super) struct CachedTransitions {
     /// The space the table was built for.
-    space: Space,
+    pub(super) space: Space,
 
-    /// States of the source sector.
-    from: Vec<State>,
-
-    /// States of the target sector.
-    to: Vec<State>,
-
-    /// Time the table is valid at, `None` for every time.
-    t: Option<f64>,
+    /// The states of the sector, the source and the target of the block.
+    pub(super) states: Vec<State>,
 
     /// The table.
-    table: TransitionTable,
+    pub(super) table: TransitionTable,
 }
 
 impl CachedTransitions {
-    /// The table of the block `from -> to` of `space`, valid at time
-    /// `t` or at every time when `t` is `None`.
-    pub(crate) fn new(
-        space: Space,
-        from: Vec<State>,
-        to: Vec<State>,
-        t: Option<f64>,
-        table: TransitionTable,
-    ) -> CachedTransitions {
-        CachedTransitions {
-            space,
-            from,
-            to,
-            t,
-            table,
-        }
-    }
-
-    /// Whether the table is the one of the block `from -> to` of
-    /// `space` at time `t`.
-    pub(crate) fn matches(&self, space: &Space, from: &Sector, to: &Sector, t: f64) -> bool {
-        self.space == *space
-            && self.from == from.states()
-            && self.to == to.states()
-            && self.t.is_none_or(|t0| t0 == t)
+    /// Whether the table is the one of the block `from -> to` of `space`.
+    pub(super) fn matches(&self, space: &Space, from: &Sector, to: &Sector) -> bool {
+        self.space == *space && from.states() == to.states() && self.states == from.states()
     }
 
     /// The table.
-    pub(crate) fn table(&self) -> &TransitionTable {
+    pub(super) fn table(&self) -> &TransitionTable {
         &self.table
     }
 }

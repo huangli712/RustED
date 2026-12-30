@@ -12,8 +12,8 @@ use crate::hilbert::{FactorId, Space};
 use crate::models::{Hopping, Lattice, Model};
 use crate::operators::{Elem, Expr, Term};
 
-use crate::models::fermions::{at, chemical_potential, fermions};
-use crate::models::hopping::steps;
+use crate::models::hopping::hops;
+use crate::models::model::{at, chemical_potential, fermions};
 
 /// The t-J model on the lattice: the hopping of `hopping` kept out of
 /// the doubly occupied sites and the exchange
@@ -39,7 +39,7 @@ use crate::models::hopping::steps;
 pub fn tj_lattice(
     lattice: &Lattice,
     hopping: &Hopping,
-    j: Vec<f64>,
+    j: &[f64],
     mu: f64,
 ) -> Result<Model, Error> {
     if hopping.t.len() < j.len() {
@@ -59,7 +59,7 @@ pub fn tj_lattice(
             }
         }
     }
-    for step in steps(lattice, hopping, "tj_lattice", 0, 0.0)? {
+    for step in hops(lattice, hopping, "tj_lattice", 0, 0.0)? {
         for spin in 0..2 {
             let (other, a, b) = (1 - spin, at(step.from, spin), at(step.to, spin));
             let forward = Complex::from_polar(step.amplitude, step.phase);
@@ -181,7 +181,7 @@ mod tests {
                 t: vec![-1.0],
                 flux: 0.0,
             },
-            vec![0.3],
+            &[0.3],
             0.0,
         )
         .expect("model");
@@ -217,7 +217,7 @@ mod tests {
             t: vec![-1.0],
             flux: 0.0,
         };
-        let tj = tj_lattice(&lattice, &hopping, vec![4.0 / 1000.0], 0.0).expect("model");
+        let tj = tj_lattice(&lattice, &hopping, &[4.0 / 1000.0], 0.0).expect("model");
         let hubbard = hubbard_lattice(&lattice, &hopping, &[1000.0; 4], 0.0).expect("model");
         let charges = [Charge::NUp(2), Charge::NDown(2)];
         let low = singly_occupied_levels(&tj, 4, &charges);
@@ -240,8 +240,8 @@ mod tests {
         let terms = |model: &Model| model.hamiltonian.terms().len();
 
         let exchange = superexchange(0, 1, 1.0).len();
-        let hopping_only = tj_lattice(&ring, &hopping(1.0), vec![0.0], 0.0).expect("no exchange");
-        let tj = tj_lattice(&ring, &hopping(1.0), vec![1.0], 0.0).expect("t-J");
+        let hopping_only = tj_lattice(&ring, &hopping(1.0), &[0.0], 0.0).expect("no exchange");
+        let tj = tj_lattice(&ring, &hopping(1.0), &[1.0], 0.0).expect("t-J");
         assert_eq!(terms(&hopping_only), 4 * bonds);
         assert_eq!(terms(&tj), 4 * bonds + exchange * bonds);
 

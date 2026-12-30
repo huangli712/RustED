@@ -2,8 +2,9 @@
 // Project : RustED (风荷)
 // File    : src/models/impurity.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : impurity models: the bath levels and the truncated phonon of
-//           the joint space
+// Purpose : impurity models: the local Hamiltonians in the energy forms
+//           of the nQIST reference, the bath levels and the truncated
+//           phonon of the joint space
 //
 
 use fir::complex::Complex;
@@ -11,8 +12,258 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Space, Spin};
 use crate::models::Model;
-use crate::models::local::LocalHamiltonian;
-use crate::operators::{Elem, Expr};
+use crate::operators::{Elem, Expr, Term};
+
+use crate::models::kanamori::kanamori_offdiag_terms;
+
+/// The impurity Hamiltonian at one time slice, in the energy forms of
+/// the nQIST reference. The mode of the orbital `orb` with the spin
+/// `spin` (`0` up, `1` down) is `spin n_orbitals + orb`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LocalHamiltonian {
+    /// A single orbital with the crystal fields `eps_up` and `eps_down`
+    /// in the particle-hole symmetric form.
+    SingleBand {
+        /// Chemical potential.
+        mu: f64,
+
+        /// Hubbard interaction.
+        u: f64,
+
+        /// Crystal field of the spin-up mode.
+        eps_up: f64,
+
+        /// Crystal field of the spin-down mode.
+        eps_down: f64,
+    },
+
+    /// Two orbitals with density-density interactions.
+    TwoBand {
+        /// Chemical potential.
+        mu: f64,
+
+        /// Intra-orbital interaction.
+        u: f64,
+
+        /// Hund's coupling.
+        j: f64,
+
+        /// Crystal field splitting.
+        delta: f64,
+
+        /// Zeeman field.
+        bz: f64,
+    },
+
+    /// Two orbitals with the full Kanamori interaction.
+    TwoBandKanamori {
+        /// Chemical potential.
+        mu: f64,
+
+        /// Intra-orbital interaction.
+        u: f64,
+
+        /// Hund's coupling.
+        j: f64,
+
+        /// Crystal field splitting.
+        delta: f64,
+
+        /// Zeeman field.
+        bz: f64,
+    },
+
+    /// Three orbitals with density-density interactions.
+    ThreeBand {
+        /// Chemical potential.
+        mu: f64,
+
+        /// Intra-orbital interaction.
+        u: f64,
+
+        /// Hund's coupling.
+        j: f64,
+
+        /// Crystal field splitting.
+        delta: f64,
+
+        /// Zeeman field.
+        bz: f64,
+    },
+
+    /// Three orbitals with the full Kanamori interaction.
+    ThreeBandKanamori {
+        /// Chemical potential.
+        mu: f64,
+
+        /// Intra-orbital interaction.
+        u: f64,
+
+        /// Hund's coupling.
+        j: f64,
+
+        /// Crystal field splitting.
+        delta: f64,
+
+        /// Zeeman field.
+        bz: f64,
+    },
+}
+
+impl LocalHamiltonian {
+    /// The orbital count of the impurity.
+    pub fn n_orbitals(&self) -> usize {
+        match self {
+            LocalHamiltonian::SingleBand { .. } => 1,
+            LocalHamiltonian::TwoBand { .. } | LocalHamiltonian::TwoBandKanamori { .. } => 2,
+            LocalHamiltonian::ThreeBand { .. } | LocalHamiltonian::ThreeBandKanamori { .. } => 3,
+        }
+    }
+
+    /// The Hamiltonian as an expression in the `2 n_orbitals` impurity
+    /// modes.
+    pub fn expression(&self) -> Expr {
+        Expr::from_terms(self.terms())
+    }
+
+    /// The terms of the Hamiltonian.
+    fn terms(&self) -> Vec<Term> {
+        let number = |z: f64, mode: usize| {
+            Term::new(Complex::from(z), vec![Elem::Number(FactorId::new(mode))])
+        };
+        let pair = |z: f64, a: usize, b: usize| {
+            Term::new(
+                Complex::from(z),
+                vec![
+                    Elem::Number(FactorId::new(a)),
+                    Elem::Number(FactorId::new(b)),
+                ],
+            )
+        };
+        let mut terms = Vec::new();
+        match *self {
+            LocalHamiltonian::SingleBand {
+                mu,
+                u,
+                eps_up,
+                eps_down,
+            } => {
+                terms.push(number(eps_up - mu - u * 0.5, 0));
+                terms.push(number(eps_down - mu - u * 0.5, 1));
+                terms.push(pair(u, 0, 1));
+            }
+            LocalHamiltonian::TwoBand {
+                mu,
+                u,
+                j,
+                delta,
+                bz,
+            }
+            | LocalHamiltonian::TwoBandKanamori {
+                mu,
+                u,
+                j,
+                delta,
+                bz,
+            } => {
+                let half = 0.5 * (3.0 * u - 5.0 * j);
+                let inter = u - 2.0 * j;
+                let one_body = [
+                    (bz, 0),
+                    (bz, 1),
+                    (-bz, 2),
+                    (-bz, 3),
+                    (0.5 * delta, 0),
+                    (-0.5 * delta, 1),
+                    (0.5 * delta, 2),
+                    (-0.5 * delta, 3),
+                ];
+                for (z, mode) in one_body {
+                    terms.push(number(z, mode));
+                }
+                for mode in 0..4 {
+                    terms.push(number(-mu, mode));
+                    terms.push(number(-half, mode));
+                }
+                for (z, a, b) in [
+                    (u, 0, 2),
+                    (u, 1, 3),
+                    (inter, 0, 1),
+                    (inter, 0, 3),
+                    (inter, 2, 1),
+                    (inter, 2, 3),
+                    (-j, 0, 1),
+                    (-j, 2, 3),
+                ] {
+                    terms.push(pair(z, a, b));
+                }
+                if matches!(self, LocalHamiltonian::TwoBandKanamori { .. }) {
+                    terms.extend(kanamori_offdiag_terms(2, j));
+                }
+            }
+            LocalHamiltonian::ThreeBand {
+                mu,
+                u,
+                j,
+                delta,
+                bz,
+            }
+            | LocalHamiltonian::ThreeBandKanamori {
+                mu,
+                u,
+                j,
+                delta,
+                bz,
+            } => {
+                let half = 0.5 * (5.0 * u - 10.0 * j);
+                let inter = u - 2.0 * j;
+                let one_body = [
+                    (bz, 0),
+                    (bz, 1),
+                    (bz, 2),
+                    (-bz, 3),
+                    (-bz, 4),
+                    (-bz, 5),
+                    (0.5 * delta, 0),
+                    (0.5 * delta, 3),
+                    (-0.5 * delta, 1),
+                    (-0.5 * delta, 4),
+                    (-0.5 * delta, 2),
+                    (-0.5 * delta, 5),
+                ];
+                for (z, mode) in one_body {
+                    terms.push(number(z, mode));
+                }
+                for mode in 0..6 {
+                    terms.push(number(-mu, mode));
+                    terms.push(number(-half, mode));
+                }
+                for (z, a, b) in [(u, 0, 3), (u, 1, 4), (u, 2, 5)] {
+                    terms.push(pair(z, a, b));
+                }
+                for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+                    for (x, y) in [(a, b), (a, b + 3), (a + 3, b), (a + 3, b + 3)] {
+                        terms.push(pair(inter, x, y));
+                    }
+                }
+                for (z, a, b) in [
+                    (-j, 0, 1),
+                    (-j, 3, 4),
+                    (-j, 0, 2),
+                    (-j, 3, 5),
+                    (-j, 1, 2),
+                    (-j, 4, 5),
+                ] {
+                    terms.push(pair(z, a, b));
+                }
+                if matches!(self, LocalHamiltonian::ThreeBandKanamori { .. }) {
+                    terms.extend(kanamori_offdiag_terms(3, j));
+                }
+            }
+        }
+        terms
+    }
+}
 
 /// A bath level coupled to the impurity mode `imp_mode`: the energy
 /// `eps n_b` and the hybridization `v (c^dag_imp c_b + h.c.)`.
@@ -69,7 +320,7 @@ pub fn impurity_model(
     bath: &[BathCoupling],
     phonon: Option<&PhononSpec>,
 ) -> Result<Model, Error> {
-    let norb = ham.norb();
+    let norb = ham.n_orbitals();
     let n_imp = 2 * norb;
     let n_fermion = n_imp + bath.len();
     for b in bath {
@@ -127,24 +378,29 @@ pub fn impurity_model(
     }
     let space = Space::new(factors)?;
 
-    let mut expr = ham.expression();
+    let mut terms = ham.terms();
     for (b, level) in bath.iter().enumerate() {
         let bath_mode = FactorId::new(n_imp + b);
         let imp_mode = FactorId::new(level.imp_mode);
-        expr = expr
-            + Expr::new(Complex::from(level.eps), vec![Elem::Number(bath_mode)])
-            + Expr::new(
-                Complex::from(level.v),
-                vec![Elem::Create(imp_mode), Elem::Annihilate(bath_mode)],
-            )
-            + Expr::new(
-                Complex::from(level.v),
-                vec![Elem::Create(bath_mode), Elem::Annihilate(imp_mode)],
-            );
+        terms.push(Term::new(
+            Complex::from(level.eps),
+            vec![Elem::Number(bath_mode)],
+        ));
+        terms.push(Term::new(
+            Complex::from(level.v),
+            vec![Elem::Create(imp_mode), Elem::Annihilate(bath_mode)],
+        ));
+        terms.push(Term::new(
+            Complex::from(level.v),
+            vec![Elem::Create(bath_mode), Elem::Annihilate(imp_mode)],
+        ));
     }
     if let Some(ph) = kept {
         let boson = FactorId::new(n_fermion);
-        expr = expr + Expr::new(Complex::from(ph.omega), vec![Elem::Number(boson)]);
+        terms.push(Term::new(
+            Complex::from(ph.omega),
+            vec![Elem::Number(boson)],
+        ));
         for cpl in &ph.couplings {
             let fermion: Vec<Elem> = cpl
                 .ops
@@ -161,14 +417,14 @@ pub fn impurity_model(
             for head in [Elem::Annihilate(boson), Elem::Create(boson)] {
                 let mut ops = vec![head];
                 ops.extend(fermion.iter().copied());
-                expr = expr + Expr::new(Complex::from(cpl.lambda), ops);
+                terms.push(Term::new(Complex::from(cpl.lambda), ops));
             }
         }
     }
 
     Ok(Model {
         space,
-        hamiltonian: expr,
+        hamiltonian: Expr::from_terms(terms),
         n_orbitals: norb,
     })
 }
@@ -177,28 +433,12 @@ pub fn impurity_model(
 mod tests {
     use super::*;
 
-    use fir::linalg::DenseMat;
-
-    use fir::math::{max_abs_diff, max_abs_diff_real};
+    use fir::math::max_abs_diff_real;
 
     use crate::hilbert::{Charge, Sector};
 
     use crate::dense::eigh;
-
-    /// The matrix of the Hamiltonian on the whole space.
-    fn full(model: &Model) -> DenseMat {
-        let all = Sector::new(&model.space, &[]).expect("sector");
-        model
-            .hamiltonian
-            .assemble(&model.space, &all, &all, 0.0)
-            .expect("assemble")
-    }
-
-    /// The largest distance between two matrices.
-    fn distance(a: &DenseMat, b: &DenseMat) -> f64 {
-        assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
-        max_abs_diff(a.as_slice(), b.as_slice())
-    }
+    use crate::testing::{deviation, hamiltonian_block};
 
     /// The single-band form is particle-hole symmetric: the empty and
     /// the doubly occupied states are degenerate with the atom at half
@@ -209,67 +449,12 @@ mod tests {
             mu: 0.0,
             u: 2.0,
             eps_up: 0.0,
-            eps_do: 0.0,
+            eps_down: 0.0,
         };
         let model = impurity_model(&ham, &[], None).expect("model");
-        let (mut eigenvalues, _) = eigh(&full(&model)).expect("eigh");
+        let (mut eigenvalues, _) = eigh(&hamiltonian_block(&model, &[])).expect("eigh");
         eigenvalues.sort_by(|a, b| a.total_cmp(b));
         assert_eq!(eigenvalues, vec![-1.0, -1.0, 0.0, 0.0]);
-    }
-
-    /// `Model::mode_of` finds the impurity modes by their labels: with
-    /// two orbitals the down modes follow the up ones instead of being
-    /// interleaved with them as in a cluster.
-    #[test]
-    fn mode_of_finds_the_modes_of_two_orbitals() {
-        let ham = LocalHamiltonian::TwoBand {
-            mu: 0.0,
-            u: 2.0,
-            j: 0.0,
-            delta: 0.0,
-            bz: 0.0,
-        };
-        let model = impurity_model(&ham, &[], None).expect("model");
-        for orbital in 0..2 {
-            for spin in [Spin::Up, Spin::Down] {
-                let id = model.mode_of(0, orbital, spin);
-                assert_eq!(
-                    *model.space.factor(id),
-                    Factor::Fermion {
-                        site: 0,
-                        orbital,
-                        spin
-                    }
-                );
-            }
-        }
-        assert_eq!(model.mode_of(0, 0, Spin::Down).index(), 2);
-    }
-
-    /// The labels are matched before any numbering is formed: the
-    /// largest site index of a stored mode does not overflow on the way.
-    #[test]
-    fn mode_of_matches_a_large_label() {
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: usize::MAX,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: usize::MAX,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("Space::new");
-        let model = Model {
-            space,
-            hamiltonian: Expr::from_terms(Vec::new()),
-            n_orbitals: 1,
-        };
-        assert_eq!(model.mode_of(usize::MAX, 0, Spin::Up), FactorId::new(0));
-        assert_eq!(model.mode_of(usize::MAX, 0, Spin::Down), FactorId::new(1));
     }
 
     /// The joint layout puts the bath above the impurity and the
@@ -327,12 +512,24 @@ mod tests {
         };
         let same = impurity_model(&ham, &bath, Some(&flat)).expect("flat");
         assert_eq!(same.space, fermions.space);
-        assert_eq!(distance(&full(&same), &full(&fermions)), 0.0);
+        assert_eq!(
+            deviation(
+                &hamiltonian_block(&same, &[]),
+                &hamiltonian_block(&fermions, &[])
+            ),
+            0.0
+        );
 
         flat.omega = -0.7;
         flat.couplings[0].lambda = -2.0;
         let other = impurity_model(&ham, &bath, Some(&flat)).expect("flat");
-        assert_eq!(distance(&full(&other), &full(&fermions)), 0.0);
+        assert_eq!(
+            deviation(
+                &hamiltonian_block(&other, &[]),
+                &hamiltonian_block(&fermions, &[])
+            ),
+            0.0
+        );
     }
 
     /// The joint Hamiltonian conserves the particle number and the
@@ -370,7 +567,7 @@ mod tests {
         let model = impurity_model(&ham, &bath, Some(&phonon)).expect("model");
         assert_eq!(model.space.dim(), 128);
         let n_fermion = 6;
-        let (mut whole, _) = eigh(&full(&model)).expect("eigh");
+        let (mut whole, _) = eigh(&hamiltonian_block(&model, &[])).expect("eigh");
         let mut parts = Vec::new();
         for n in 0..=n_fermion {
             for sz2 in -(n as isize)..=(n as isize) {
@@ -403,7 +600,7 @@ mod tests {
             mu: 0.0,
             u: 2.0,
             eps_up: 0.0,
-            eps_do: 0.0,
+            eps_down: 0.0,
         };
         let bad = [BathCoupling {
             imp_mode: 2,

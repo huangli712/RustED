@@ -10,7 +10,7 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Space, Spin};
 use crate::models::Model;
-use crate::operators::{Elem, Expr};
+use crate::operators::{Elem, Expr, Term};
 
 /// The Holstein cluster: the `cluster` of the preset builders, its
 /// fermionic sites, with one local phonon of the frequency `omega[i]` on
@@ -83,22 +83,28 @@ pub fn holstein_cluster(
         });
     }
     let space = Space::new(factors)?;
-    let mut expr = cluster.hamiltonian.clone();
+    let mut terms = cluster.hamiltonian.terms().to_vec();
     for site in 0..sites {
         let boson = FactorId::new(fermions + site);
-        expr = expr + Expr::new(Complex::from(omega[site]), vec![Elem::Number(boson)]);
+        terms.push(Term::new(
+            Complex::from(omega[site]),
+            vec![Elem::Number(boson)],
+        ));
         for orbital in 0..orbitals {
             for spin in [Spin::Up, Spin::Down] {
                 let mode = cluster.mode_of(site, orbital, spin);
                 for head in [Elem::Annihilate(boson), Elem::Create(boson)] {
-                    expr = expr + Expr::new(Complex::from(g[site]), vec![Elem::Number(mode), head]);
+                    terms.push(Term::new(
+                        Complex::from(g[site]),
+                        vec![Elem::Number(mode), head],
+                    ));
                 }
             }
         }
     }
     Ok(Model {
         space,
-        hamiltonian: expr,
+        hamiltonian: Expr::from_terms(terms),
         n_orbitals: orbitals,
     })
 }
@@ -109,13 +115,12 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use crate::blocks::BlockBasis;
     use crate::hilbert::Sector;
     use crate::models::SpinBoson;
 
     use crate::dense::eigh;
     use crate::models::{hubbard_cluster, spin_boson_model};
-    use crate::testing::{agree, block_spectrum};
+    use crate::testing::{agree, whole_spectrum};
 
     /// The eigenvalues of the dense matrix of the Holstein cluster built
     /// from the phonon matrix elements `b |m> = sqrt(m) |m - 1>` on the
@@ -195,16 +200,6 @@ mod tests {
         eigh(&a).expect("eigh").0
     }
 
-    /// The eigenvalues of the model on the whole space.
-    fn spectrum(model: &Model) -> Vec<f64> {
-        let sector = Sector::new(&model.space, &[]).expect("sector");
-        block_spectrum(
-            &model.hamiltonian,
-            &model.space,
-            &[BlockBasis::Fock(sector)],
-        )
-    }
-
     /// The Holstein cluster has the spectrum of the dense matrix built
     /// from the phonon matrix elements, with and without a coupling, and
     /// still once a Zeeman field is added to the Hamiltonian by hand.
@@ -217,7 +212,7 @@ mod tests {
             let model = holstein_cluster(&cluster, &g, &omega, 3).expect("model");
             assert_eq!(model.space.n_factors(), 6);
             assert_eq!(model.mode_of(1, 0, Spin::Down), FactorId::new(3));
-            let found = spectrum(&model);
+            let found = whole_spectrum(&model);
             let expected = reference(&cluster, &g, &omega, &[0.0, 0.0], 3);
             assert_eq!(found.len(), expected.len());
             assert!(agree(&found, &expected, 1e-12), "{g:?}: {found:?}");
@@ -234,7 +229,7 @@ mod tests {
             model.hamiltonian =
                 model.hamiltonian.clone() + term(Spin::Down, 1.0) + term(Spin::Up, -1.0);
         }
-        let found = spectrum(&model);
+        let found = whole_spectrum(&model);
         let expected = reference(&cluster, &g, &omega, &zeeman, 3);
         assert_eq!(found.len(), expected.len());
         assert!(agree(&found, &expected, 1e-12), "{found:?}");
@@ -273,7 +268,7 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
         let spin = spin_boson_model(&SpinBoson {
-            spin: 1,
+            s2: 1,
             n_max: 2,
             omega: vec![1.0],
             lambda: vec![0.3],

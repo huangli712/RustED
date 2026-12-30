@@ -10,10 +10,10 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::models::lattice::{Bond, Lattice};
+use crate::models::lattice::{Bond, Kind, Lattice};
 use crate::operators::{Elem, Expr, Term};
 
-use crate::models::fermions::at;
+use crate::models::model::at;
 
 /// The hopping of a lattice model by shells of distance, and the flux
 /// through the lattice.
@@ -79,8 +79,8 @@ fn check_flux(name: &str, lattice: &Lattice, flux: f64) -> Result<(), Error> {
     if flux == 0.0 {
         return Ok(());
     }
-    let plaquettes = match lattice.name() {
-        "chain" => {
+    let plaquettes = match lattice.kind() {
+        Kind::Chain => {
             if !wraps(lattice, 0)? {
                 return Err(Error::InvalidInput(format!(
                     "{name}: the flux needs a periodic chain"
@@ -88,8 +88,8 @@ fn check_flux(name: &str, lattice: &Lattice, flux: f64) -> Result<(), Error> {
             }
             return Ok(());
         }
-        "square" => lattice.cells() as f64,
-        "cubic" => extent(lattice, 0).powi(2),
+        Kind::Square => lattice.cells() as f64,
+        Kind::Cubic => extent(lattice, 0).powi(2),
         _ => {
             return Err(Error::InvalidInput(format!(
                 "{name}: the flux needs a periodic chain, a square or a cubic lattice"
@@ -116,9 +116,9 @@ fn flux_phase(lattice: &Lattice, bond: &Bond, flux: f64) -> f64 {
     let f = 2.0 * PI * flux;
     let step = |axis: usize| bond.vector[axis].round() as i32;
     let (along_x, along_y) = (step(0), step(1));
-    match lattice.name() {
-        "chain" if along_x < 0 => f,
-        "square" | "cubic" => {
+    match lattice.kind() {
+        Kind::Chain if along_x < 0 => f,
+        Kind::Square | Kind::Cubic => {
             let from = lattice.position(bond.from);
             if along_y > 0 {
                 f * from[0]
@@ -142,7 +142,7 @@ fn flux_phase(lattice: &Lattice, bond: &Bond, flux: f64) -> f64 {
 ///
 /// Returns `Error::InvalidInput` for an axis that is not one of the three, and
 /// the errors of `check_flux` and of `Lattice::neighbours`.
-pub(super) fn steps(
+pub(super) fn hops(
     lattice: &Lattice,
     hopping: &Hopping,
     name: &str,
@@ -186,7 +186,7 @@ pub(super) fn steps(
 ///
 /// # Errors
 ///
-/// Returns the errors of `steps`.
+/// Returns the errors of `hops`.
 pub(crate) fn bond_terms(
     lattice: &Lattice,
     hopping: &Hopping,
@@ -196,7 +196,7 @@ pub(crate) fn bond_terms(
     order: usize,
 ) -> Result<Expr, Error> {
     let mut terms = Vec::new();
-    for step in steps(lattice, hopping, name, axis, a)? {
+    for step in hops(lattice, hopping, name, axis, a)? {
         let forward = Complex::from_polar(step.amplitude, step.phase);
         let backward = forward.conj();
         let (forward, backward) = match order {
@@ -235,192 +235,9 @@ pub(crate) fn bond_terms(
 mod tests {
     use super::*;
 
-    use fir::linalg::DenseMat;
+    use crate::hilbert::Charge;
 
-    use crate::hilbert::{Charge, Sector, Space};
-
-    use crate::models::fermions::fermions;
-    use crate::models::hubbard_peierls;
-    use crate::testing::{deviation, hamiltonian_block, hermiticity};
-    use crate::transport::{bond_kinetic, lattice_current};
-
-    /// The dense matrix of an operator on the sector of the charges of
-    /// `sites` sites with one mode of each spin.
-    fn operator_block(operator: &Expr, sites: usize, charges: &[Charge]) -> DenseMat {
-        let space = Space::new(fermions(sites)).expect("space");
-        let sector = Sector::new(&space, charges).expect("sector");
-        operator
-            .assemble(&space, &sector, &sector, 0.0)
-            .expect("assemble")
-    }
-
-    /// The matrix `x a + y b + z c`.
-    fn blend(a: &DenseMat, x: f64, b: &DenseMat, y: f64, c: &DenseMat, z: f64) -> DenseMat {
-        let mut out = DenseMat::zeros_shape(a.nrows(), a.ncols());
-        for i in 0..a.nrows() {
-            for j in 0..a.ncols() {
-                out.set(i, j, a.get(i, j) * x + b.get(i, j) * y + c.get(i, j) * z);
-            }
-        }
-        out
-    }
-
-    /// A zero edge, an unknown shell, a missing axis and an open axis
-    /// are reported as invalid inputs.
-    #[test]
-    fn wrong_requests_are_reported() {
-        let invalid = |result: Result<Lattice, Error>, name: &str| match result {
-            Err(Error::InvalidInput(message)) => {
-                assert!(message.starts_with(name), "{message}");
-            }
-            other => panic!("{other:?}"),
-        };
-        invalid(Lattice::chain(0, true), "Lattice::chain:");
-        invalid(Lattice::square(0, 1, [true; 2]), "Lattice::square:");
-        invalid(Lattice::square(1, 0, [true; 2]), "Lattice::square:");
-        invalid(Lattice::triangular(0, 1, [true; 2]), "Lattice::triangular:");
-        invalid(Lattice::honeycomb(0, 1, [true; 2]), "Lattice::honeycomb:");
-        invalid(Lattice::kagome(0, 1, [true; 2]), "Lattice::kagome:");
-        invalid(Lattice::cubic(0), "Lattice::cubic:");
-        invalid(Lattice::bcc(0), "Lattice::bcc:");
-        invalid(Lattice::fcc(0), "Lattice::fcc:");
-
-        let lattice = Lattice::square(3, 3, [true; 2]).expect("the lattice");
-        assert!(matches!(
-            lattice.neighbours(99),
-            Err(Error::InvalidInput(_))
-        ));
-        assert!(matches!(lattice.shift(2), Err(Error::InvalidInput(_))));
-        let open = Lattice::square(3, 3, [false; 2]).expect("the lattice");
-        assert!(matches!(open.shift(0), Err(Error::InvalidInput(_))));
-        let open_chain = Lattice::chain(3, false).expect("the lattice");
-        assert!(matches!(open_chain.shift(0), Err(Error::InvalidInput(_))));
-
-        let plain = Hopping {
-            t: vec![1.0],
-            flux: 0.0,
-        };
-        assert!(matches!(
-            lattice_current(&lattice, &plain, 3),
-            Err(Error::InvalidInput(_))
-        ));
-        assert!(matches!(
-            bond_kinetic(&lattice, &plain, 3),
-            Err(Error::InvalidInput(_))
-        ));
-    }
-
-    /// The current and the kinetic energy of the bonds are the first
-    /// and the second derivative of the Peierls Hamiltonian with
-    /// respect to the vector potential.
-    #[test]
-    fn current_and_bond_kinetic_are_the_peierls_derivatives() {
-        let charges = [Charge::NUp(1), Charge::NDown(1)];
-        let h = 1e-4;
-        let lattice = Lattice::square(3, 3, [true; 2]).expect("lattice");
-        let hopping = Hopping {
-            t: vec![1.0],
-            flux: 1.0 / 3.0,
-        };
-        let (u, mu) = ([4.0; 9], 0.5);
-        let hamiltonian = |axis: usize, a: f64| {
-            hamiltonian_block(
-                &hubbard_peierls(&lattice, &hopping, &u, mu, axis, a).expect("model"),
-                &charges,
-            )
-        };
-        for axis in 0..2 {
-            let j = operator_block(
-                &lattice_current(&lattice, &hopping, axis).expect("current"),
-                9,
-                &charges,
-            );
-            let tau = operator_block(
-                &bond_kinetic(&lattice, &hopping, axis).expect("kinetic"),
-                9,
-                &charges,
-            );
-            assert!(hermiticity(&j) < 1e-14);
-            assert!(hermiticity(&tau) < 1e-14);
-            let (plus, zero, minus) = (
-                hamiltonian(axis, h),
-                hamiltonian(axis, 0.0),
-                hamiltonian(axis, -h),
-            );
-            let first = blend(&plus, 1.0 / (2.0 * h), &minus, -1.0 / (2.0 * h), &zero, 0.0);
-            assert!(deviation(&first, &j) < 1e-7);
-            let second = blend(
-                &plus,
-                1.0 / (h * h),
-                &zero,
-                -2.0 / (h * h),
-                &minus,
-                1.0 / (h * h),
-            );
-            assert!(deviation(&second, &tau) < 1e-7);
-        }
-
-        // an open chain without flux, from a Hamiltonian written by hand
-        let chain = Lattice::chain(4, false).expect("lattice");
-        let hopping = Hopping {
-            t: vec![1.0],
-            flux: 0.0,
-        };
-        let hand = |a: f64| {
-            let mut terms = Vec::new();
-            for bond in chain.neighbours(0).expect("bonds") {
-                for spin in 0..2 {
-                    let (x, y) = (at(bond.from, spin), at(bond.to, spin));
-                    let z = Complex::from_polar(1.0, a * bond.vector[0]);
-                    terms.push(Term::new(z, vec![Elem::Create(x), Elem::Annihilate(y)]));
-                    terms.push(Term::new(
-                        z.conj(),
-                        vec![Elem::Create(y), Elem::Annihilate(x)],
-                    ));
-                }
-            }
-            operator_block(&Expr::from_terms(terms), 4, &charges)
-        };
-        let j = operator_block(
-            &lattice_current(&chain, &hopping, 0).expect("current"),
-            4,
-            &charges,
-        );
-        let (plus, zero, minus) = (hand(h), hand(0.0), hand(-h));
-        let first = blend(&plus, 1.0 / (2.0 * h), &minus, -1.0 / (2.0 * h), &zero, 0.0);
-        assert!(deviation(&first, &j) < 1e-7);
-    }
-
-    /// A bond across the axis gives terms of the coefficient zero to
-    /// the current and to the kinetic energy of the bonds, left out;
-    /// a hopping that is not a number keeps its terms.
-    #[test]
-    fn current_and_kinetic_leave_out_zero_coefficients() {
-        let hopping = |t: f64| Hopping {
-            t: vec![t],
-            flux: 0.0,
-        };
-        let square = Lattice::square(3, 3, [true; 2]).expect("square");
-        let bonds = square.neighbours(0).expect("bonds");
-        let along = |axis: usize| bonds.iter().filter(|bond| bond.vector[axis] != 0.0).count();
-        let number = |operator: &Expr| operator.terms().len();
-        for axis in 0..2 {
-            let operator = lattice_current(&square, &hopping(1.0), axis).expect("current");
-            assert_eq!(number(&operator), 4 * along(axis));
-            let kinetic = bond_kinetic(&square, &hopping(1.0), axis).expect("kinetic");
-            assert_eq!(number(&kinetic), 4 * along(axis));
-            // a coefficient that is not a number is not zero: left in
-            let undefined =
-                lattice_current(&square, &hopping(f64::NAN), axis).expect("not a number");
-            assert_eq!(number(&undefined), 4 * bonds.len());
-            // a coefficient that is tiny is not zero either: left in
-            let tiny = lattice_current(&square, &hopping(1e-13), axis).expect("tiny");
-            assert_eq!(number(&tiny), 4 * along(axis));
-        }
-        // the axis normal to the plane: no bond along it, no term
-        let normal = lattice_current(&square, &hopping(1.0), 2).expect("current");
-        assert_eq!(number(&normal), 0);
-    }
+    use crate::testing::operator_block;
 
     /// The current and the kinetic energy of the bonds along an axis are,
     /// to the bit, those of the terms over every bond of the lattice, the
@@ -432,17 +249,15 @@ mod tests {
         let hopping = Hopping { t: vec![t], flux };
         let charges = [Charge::NUp(2), Charge::NDown(2)];
         for axis in 0..3 {
-            let built = [
-                lattice_current(&square, &hopping, axis).expect("current"),
-                bond_kinetic(&square, &hopping, axis).expect("kinetic"),
-            ];
-            for (order, operator) in built.iter().enumerate() {
+            for order in 1..=2 {
+                let built = bond_terms(&square, &hopping, "bond_terms", axis, 0.0, order)
+                    .expect("the terms");
                 let mut terms = Vec::new();
                 for bond in square.neighbours(0).expect("bonds") {
                     let forward = Complex::from_polar(t, flux_phase(&square, &bond, flux));
                     let backward = forward.conj();
                     let (forward, backward) = match order {
-                        0 => {
+                        1 => {
                             let d = bond.vector[axis];
                             (forward * Complex::I * d, backward * Complex::I * (-d))
                         }
@@ -464,8 +279,8 @@ mod tests {
                     }
                 }
                 let every = operator_block(&Expr::from_terms(terms), 9, &charges);
-                let left_out = operator_block(operator, 9, &charges);
-                assert_eq!(left_out, every, "the axis {axis}, the order {}", order + 1);
+                let left_out = operator_block(&built, 9, &charges);
+                assert_eq!(left_out, every, "the axis {axis}, the order {order}");
             }
         }
     }

@@ -8,13 +8,12 @@
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::hilbert::{Factor, FactorId, Space, Spin};
+use crate::hilbert::{Factor, FactorId, Space};
 use crate::models::{Hopping, Lattice, Model};
 use crate::operators::{Elem, Expr, Term};
 
-use crate::models::fermions::{at, chemical_potential, fermions};
 use crate::models::hopping::bond_terms;
-use crate::operators::constant;
+use crate::models::model::{at, check_bonds, chemical_potential, fermions};
 
 /// The parameters of a Kondo model: a localized spin coupled by the
 /// exchange `j_h` to the spin of the electrons on the bath site
@@ -22,7 +21,7 @@ use crate::operators::constant;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kondo {
     /// Twice the spin `S` of the localized spin.
-    pub spin: usize,
+    pub s2: usize,
 
     /// The bath site the localized spin couples to.
     pub impurity: usize,
@@ -64,59 +63,46 @@ pub fn kondo_model(parameters: &Kondo) -> Result<Model, Error> {
             parameters.impurity
         )));
     }
-    for &(i, j, _) in &parameters.hopping {
-        if i >= sites || j >= sites || i == j {
-            return Err(Error::InvalidInput(format!(
-                "kondo_model: the hopping ({i}, {j}) is not between two distinct bath sites"
-            )));
-        }
-    }
-    let up = |site: usize| FactorId::new(2 * site);
-    let down = |site: usize| FactorId::new(2 * site + 1);
-    let mut factors: Vec<Factor> = (0..sites)
-        .flat_map(|site| {
-            [
-                Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                },
-                Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Down,
-                },
-            ]
-        })
-        .collect();
+    check_bonds(
+        parameters.hopping.iter().map(|&(i, j, _)| (i, j)),
+        sites,
+        "bath sites",
+        "kondo_model",
+    )?;
+    let mut factors = fermions(sites);
     factors.push(Factor::Spin {
         site: 0,
-        s2: parameters.spin,
+        s2: parameters.s2,
     });
     let space = Space::new(factors)?;
     let localized = FactorId::new(2 * sites);
-    let mut expr = constant(Complex::ZERO);
+    let mut terms = Vec::new();
     // the bath: `sum_i (epsilon_i - mu) (n_iup + n_idown)`
     for site in 0..sites {
         let level = Complex::from(parameters.epsilon[site] - parameters.mu);
-        expr = expr
-            + Expr::new(level, vec![Elem::Number(up(site))])
-            + Expr::new(level, vec![Elem::Number(down(site))]);
+        terms.push(Term::new(level, vec![Elem::Number(at(site, 0))]));
+        terms.push(Term::new(level, vec![Elem::Number(at(site, 1))]));
     }
     // `t (c^dag_i c_j + c^dag_j c_i)`
     for &(i, j, t) in &parameters.hopping {
-        for (a, b) in [(up(i), up(j)), (down(i), down(j))] {
-            expr = expr
-                + Expr::new(Complex::from(t), vec![Elem::Create(a), Elem::Annihilate(b)])
-                + Expr::new(Complex::from(t), vec![Elem::Create(b), Elem::Annihilate(a)]);
+        for spin in 0..2 {
+            let (a, b) = (at(i, spin), at(j, spin));
+            terms.push(Term::new(
+                Complex::from(t),
+                vec![Elem::Create(a), Elem::Annihilate(b)],
+            ));
+            terms.push(Term::new(
+                Complex::from(t),
+                vec![Elem::Create(b), Elem::Annihilate(a)],
+            ));
         }
     }
     // `j_h S . s`
-    let (u, d) = (up(parameters.impurity), down(parameters.impurity));
-    expr = expr + Expr::from_terms(exchange(parameters.j_h, localized, u, d).to_vec());
+    let (u, d) = (at(parameters.impurity, 0), at(parameters.impurity, 1));
+    terms.extend(exchange(parameters.j_h, localized, u, d));
     Ok(Model {
         space,
-        hamiltonian: expr,
+        hamiltonian: Expr::from_terms(terms),
         n_orbitals: 1,
     })
 }
@@ -225,7 +211,7 @@ mod tests {
         let (epsilon, mu) = (0.7, 0.1);
         for (spin, j_h) in [(1usize, 1.3), (1, -0.8), (2, 2.0), (3, 0.9)] {
             let model = kondo_model(&Kondo {
-                spin,
+                s2: spin,
                 impurity: 0,
                 j_h,
                 epsilon: vec![epsilon],
@@ -270,7 +256,7 @@ mod tests {
         let (epsilon, mu) = (0.4, 0.2);
         for (j_h, t) in [(1.0, 0.5), (-2.0, 1.3), (0.7, 0.0), (1.1, 2.0)] {
             let model = kondo_model(&Kondo {
-                spin: 1,
+                s2: 1,
                 impurity: 0,
                 j_h,
                 epsilon: vec![epsilon; 2],
@@ -307,7 +293,7 @@ mod tests {
     fn the_uncoupled_part_of_the_bath_is_free() {
         let (j_h, epsilon, free, t, mu) = (1.3, 0.5, -0.2, 0.8, 0.1);
         let model = kondo_model(&Kondo {
-            spin: 1,
+            s2: 1,
             impurity: 0,
             j_h,
             epsilon: vec![epsilon, free, free],
@@ -360,7 +346,7 @@ mod tests {
         let one = Lattice::chain(1, false).expect("lattice");
         let built = kondo_lattice(&one, &hopping, 0.4, 0.0).expect("model");
         let model = kondo_model(&Kondo {
-            spin: 1,
+            s2: 1,
             impurity: 0,
             j_h: 0.4,
             epsilon: vec![0.0],
@@ -462,7 +448,7 @@ mod tests {
     #[test]
     fn invalid_parameters_are_rejected() {
         let kondo = Kondo {
-            spin: 1,
+            s2: 1,
             impurity: 0,
             j_h: 1.0,
             epsilon: vec![0.0],
@@ -478,7 +464,7 @@ mod tests {
                 0 => model.impurity = 1,
                 1 => model.hopping = vec![(0, 0, 1.0)],
                 2 => model.hopping = vec![(0, 1, 1.0)],
-                _ => model.spin = 0,
+                _ => model.s2 = 0,
             }
             assert!(matches!(kondo_model(&model), Err(Error::InvalidInput(_))));
         }

@@ -2,17 +2,20 @@
 // Project : RustED (风荷)
 // File    : src/operators/expr.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : operator expressions: coefficients, terms, the constructor
-//           combinators and the precomputed transition tables
+// Purpose : operator expressions: coefficients, terms and the constructor
+//           combinators
 //
 
+use std::collections::HashMap;
+use std::fmt::{Debug, Formatter};
 use std::ops::{Add, Sub};
 use std::sync::Arc;
 
 use fir::complex::Complex;
 
 use crate::hilbert::{Sector, Space};
-use crate::operators::{CachedTransitions, Elem, TransitionTable};
+use crate::operators::table::CachedTransitions;
+use crate::operators::{Elem, TransitionTable};
 
 use crate::operators::normalize::canonical;
 
@@ -26,6 +29,21 @@ pub enum Coef {
     Time(Arc<dyn Fn(f64) -> Complex + Send + Sync>),
 }
 
+impl Debug for Coef {
+    /// Write the constant or the time the coefficient is read at.
+    ///
+    /// `f` is the formatter.
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Coef::Const(z) => f.debug_tuple("Const").field(z).finish(),
+            Coef::Time(_) => f
+                .debug_tuple("Time")
+                .field(&format_args!("<function>"))
+                .finish(),
+        }
+    }
+}
+
 impl Coef {
     /// The coefficient at time `t`.
     pub fn at(&self, t: f64) -> Complex {
@@ -35,18 +53,24 @@ impl Coef {
         }
     }
 
+    /// The coefficient with the function `f` applied to its value at
+    /// every time.
+    fn mapped(&self, f: impl Fn(Complex) -> Complex + Send + Sync + 'static) -> Coef {
+        match self {
+            Coef::Const(z) => Coef::Const(f(*z)),
+            Coef::Time(g) => {
+                let g = Arc::clone(g);
+                Coef::Time(Arc::new(move |t| f(g(t))))
+            }
+        }
+    }
+
     /// Scale the coefficient by the sign of a fermionic permutation.
     fn signed(&self, sign: f64) -> Coef {
         if sign > 0.0 {
             self.clone()
         } else {
-            match self {
-                Coef::Const(z) => Coef::Const(-*z),
-                Coef::Time(f) => {
-                    let f = Arc::clone(f);
-                    Coef::Time(Arc::new(move |t| -f(t)))
-                }
-            }
+            self.mapped(|z| -z)
         }
     }
 
@@ -63,7 +87,7 @@ impl Coef {
 
 /// A term `coef * ops[0] * ops[1] * ...`; the operator product acts
 /// right-to-left.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Term {
     /// The coefficient.
     pub coef: Coef,
@@ -83,15 +107,8 @@ impl Term {
 
     /// The Hermitian conjugate term.
     pub fn dagger(&self) -> Term {
-        let coef = match &self.coef {
-            Coef::Const(z) => Coef::Const(z.conj()),
-            Coef::Time(f) => {
-                let f = Arc::clone(f);
-                Coef::Time(Arc::new(move |t| f(t).conj()))
-            }
-        };
         Term {
-            coef,
+            coef: self.coef.mapped(Complex::conj),
             ops: self.ops.iter().rev().map(|op| op.dagger()).collect(),
         }
     }
@@ -103,8 +120,20 @@ pub struct Expr {
     /// The terms of the sum.
     terms: Vec<Term>,
 
-    /// Transition table precomputed for one block, if any.
-    pub(crate) cache: Option<CachedTransitions>,
+    /// Transition table precomputed for the block of one sector, if any.
+    cache: Option<CachedTransitions>,
+}
+
+impl Debug for Expr {
+    /// Write the terms and whether a transition table is kept.
+    ///
+    /// `f` is the formatter.
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Expr")
+            .field("terms", &self.terms)
+            .field("cached", &self.cache.is_some())
+            .finish()
+    }
 }
 
 impl Expr {
@@ -129,14 +158,18 @@ impl Expr {
             self.terms
                 .into_iter()
                 .map(|term| Term {
-                    coef: match term.coef {
-                        Coef::Const(c) => Coef::Const(c * z),
-                        Coef::Time(f) => Coef::Time(Arc::new(move |t| f(t) * z)),
-                    },
+                    coef: term.coef.mapped(move |c| c * z),
                     ops: term.ops,
                 })
                 .collect(),
         )
+    }
+
+    /// Whether a coefficient of the expression depends on the time.
+    pub fn is_time_dependent(&self) -> bool {
+        self.terms
+            .iter()
+            .any(|term| matches!(term.coef, Coef::Time(_)))
     }
 
     /// The expression with every coefficient evaluated at the time `t`
@@ -146,37 +179,37 @@ impl Expr {
     /// does: a table built of a time-dependent expression holds at one
     /// time alone.
     pub fn freeze(self, t: f64) -> Expr {
-        let mut constant = true;
-        let terms = self
-            .terms
-            .into_iter()
-            .map(|term| {
-                constant &= matches!(term.coef, Coef::Const(_));
-                Term {
+        if !self.is_time_dependent() {
+            return self;
+        }
+        Expr::from_terms(
+            self.terms
+                .into_iter()
+                .map(|term| Term {
                     coef: Coef::Const(term.coef.at(t)),
                     ops: term.ops,
-                }
-            })
-            .collect();
-        Expr {
-            terms,
-            cache: if constant { self.cache } else { None },
-        }
+                })
+                .collect(),
+        )
+    }
+
+    /// The expression frozen at the time `t` as by `freeze`, the
+    /// expression itself being left as it is.
+    pub fn frozen_at(&self, t: f64) -> Expr {
+        self.clone().freeze(t)
     }
 
     /// The transition table precomputed for the block `from -> to` of
-    /// `space` at time `t`, when the expression carries one for exactly
-    /// this block.
+    /// `space`, when the expression carries one for exactly this block.
     pub(crate) fn cached_transitions(
         &self,
         space: &Space,
         from: &Sector,
         to: &Sector,
-        t: f64,
     ) -> Option<&TransitionTable> {
         self.cache
             .as_ref()
-            .filter(|cached| cached.matches(space, from, to, t))
+            .filter(|cached| cached.matches(space, from, to))
             .map(|cached| cached.table())
     }
 
@@ -190,31 +223,33 @@ impl Expr {
         sector: &Sector,
         table: TransitionTable,
     ) -> Expr {
-        self.cache = Some(CachedTransitions::new(
-            space.clone(),
-            sector.states().to_vec(),
-            sector.states().to_vec(),
-            None,
+        self.cache = Some(CachedTransitions {
+            space: space.clone(),
+            states: sector.states().to_vec(),
             table,
-        ));
+        });
         self
     }
 
     /// The expression in canonical form: the operators of every term
     /// grouped by factor, vanishing terms dropped and like terms merged.
+    /// Like terms keep the place of their first appearance.
     ///
     /// Terms naming an unknown factor are left untouched (they are
     /// reported by `Expr::transitions`).
     pub fn normalize(&self, space: &Space) -> Expr {
         let mut merged: Vec<Term> = Vec::new();
+        let mut place: HashMap<Vec<Elem>, usize> = HashMap::new();
         for term in &self.terms {
             let Some((ops, sign)) = canonical(space, &term.ops) else {
                 continue;
             };
             let coef = term.coef.signed(sign);
-            match merged.iter_mut().find(|other| other.ops == ops) {
-                Some(other) => other.coef = other.coef.clone().added(coef),
-                None => merged.push(Term { coef, ops }),
+            if let Some(&k) = place.get(&ops) {
+                merged[k].coef = merged[k].coef.clone().added(coef);
+            } else {
+                place.insert(ops.clone(), merged.len());
+                merged.push(Term { coef, ops });
             }
         }
         merged.retain(|term| !matches!(term.coef, Coef::Const(z) if z == Complex::ZERO));
@@ -263,9 +298,9 @@ pub fn constant(z: Complex) -> Expr {
     Expr::from_terms(vec![Term::new(z, Vec::new())])
 }
 
-/// The Hermitian pair `coef * O + coef^* * O^dag` of the operator
-/// product `ops`.
-pub fn hermitian_pair(ops: &[Elem], coef: Complex) -> Expr {
+/// The Hermitian pair of the operator product `O = ops[0] * ops[1] * ...`,
+/// `coef^* * O^dag + coef * O`, the conjugated term first.
+pub fn hermitian_pair(coef: Complex, ops: &[Elem]) -> Expr {
     let term = Term::new(coef, ops.to_vec());
     Expr::from_terms(vec![term.dagger(), term])
 }
@@ -302,12 +337,12 @@ mod tests {
     #[test]
     fn hermitian_pairs() {
         let (a, b) = (FactorId::new(0), FactorId::new(1));
-        let pair = hermitian_pair(&[Elem::Create(a), Elem::Annihilate(b)], Complex::from(1.5));
+        let pair = hermitian_pair(Complex::from(1.5), &[Elem::Create(a), Elem::Annihilate(b)]);
         assert_eq!(pair.n_terms(), 2);
         assert_eq!(pair.terms[0].ops, [Elem::Create(b), Elem::Annihilate(a)]);
         assert_eq!(pair.terms[1].ops, [Elem::Create(a), Elem::Annihilate(b)]);
         assert_eq!(pair.terms[0].coef.at(0.0), Complex::from(1.5));
-        let c = hermitian_pair(&[Elem::Number(a)], Complex::new(0.0, 1.0));
+        let c = hermitian_pair(Complex::new(0.0, 1.0), &[Elem::Number(a)]);
         assert_eq!(c.terms[0].coef.at(0.0), Complex::new(0.0, -1.0));
         assert_eq!(c.terms[1].coef.at(0.0), Complex::new(0.0, 1.0));
     }
@@ -359,6 +394,11 @@ mod tests {
         }
         assert_eq!(frozen.terms()[0].ops, [Elem::Number(a)]);
         assert_eq!(timed.terms()[0].coef.at(2.0), Complex::new(2.0, -2.0));
+        let clone = timed.frozen_at(1.5);
+        assert_eq!(clone.terms()[0].coef.at(0.0), Complex::new(1.5, -1.5));
+        assert_eq!(clone.terms()[1].coef.at(0.0), Complex::from(2.0));
+        assert!(timed.is_time_dependent());
+        assert!(!frozen.is_time_dependent());
 
         // a transition table of the whole sector on each expression
         let table = timed
@@ -373,16 +413,65 @@ mod tests {
         let frozen = timed.freeze(1.0);
         assert!(
             frozen
-                .cached_transitions(&space, &sector, &sector, 0.0)
+                .cached_transitions(&space, &sector, &sector)
                 .is_none(),
             "a table built of a time-dependent coefficient was kept"
+        );
+        let frozen = plain.frozen_at(1.0);
+        assert!(
+            frozen
+                .cached_transitions(&space, &sector, &sector)
+                .is_some(),
+            "the table was dropped by freezing a clone"
         );
         let frozen = plain.freeze(1.0);
         assert!(
             frozen
-                .cached_transitions(&space, &sector, &sector, 0.0)
+                .cached_transitions(&space, &sector, &sector)
                 .is_some(),
             "the table of an expression without time dependence was dropped"
+        );
+    }
+
+    /// Like terms are merged into the place of their first appearance,
+    /// the terms between kept in their order, and a term cancelling out
+    /// is dropped.
+    #[test]
+    fn like_terms_keep_the_place_of_their_first_appearance() {
+        let (a, b) = (FactorId::new(0), FactorId::new(1));
+        let expr = Expr::from_terms(vec![
+            Term::new(Complex::from(1.0), vec![Elem::Number(a)]),
+            Term::new(Complex::ONE, vec![Elem::Number(b)]),
+            Term::new(Complex::from(2.0), vec![Elem::Number(a)]),
+            Term::new(Complex::from(-3.0), vec![Elem::Number(a)]),
+            Term::new(Complex::ONE, vec![Elem::Number(b)]),
+        ]);
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 1,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+        ])
+        .expect("space");
+        let merged = expr.normalize(&space);
+        assert_eq!(merged.n_terms(), 1);
+        assert_eq!(merged.terms()[0].ops, [Elem::Number(b)]);
+        assert_eq!(merged.terms()[0].coef.at(0.0), Complex::from(2.0));
+        let text = format!("{expr:?}");
+        assert!(
+            text.starts_with("Expr { terms: [Term { coef: Const("),
+            "{text}"
+        );
+        assert!(text.contains("cached: false"), "{text}");
+        assert_eq!(
+            format!("{:?}", Coef::Time(Arc::new(|t| Complex::from(t)))),
+            "Time(<function>)"
         );
     }
 }

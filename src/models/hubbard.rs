@@ -12,8 +12,8 @@ use crate::hilbert::Space;
 use crate::models::{Hopping, Lattice, Model};
 use crate::operators::{Elem, Expr, Term};
 
-use crate::models::fermions::{at, chemical_potential, fermions};
 use crate::models::hopping::bond_terms;
+use crate::models::model::{at, check_bonds, chemical_potential, fermions};
 
 /// A Hubbard cluster of `n_sites` sites with one orbital per site, in
 /// the form of the Feynman reference: the spin-orbital `(i, sigma)`
@@ -44,13 +44,12 @@ pub fn hubbard_cluster(
             u.len()
         )));
     }
-    for &(i, j, _) in hopping {
-        if i >= n_sites || j >= n_sites || i == j {
-            return Err(Error::InvalidInput(format!(
-                "hubbard_cluster: the bond ({i}, {j}) is not between two distinct sites"
-            )));
-        }
-    }
+    check_bonds(
+        hopping.iter().map(|&(i, j, _)| (i, j)),
+        n_sites,
+        "sites",
+        "hubbard_cluster",
+    )?;
     let space = Space::new(fermions(n_sites))?;
     let mut terms = Vec::new();
     for site in 0..n_sites {
@@ -133,14 +132,9 @@ pub fn hubbard_lattice(
     u: &[f64],
     mu: f64,
 ) -> Result<Model, Error> {
-    if u.len() != lattice.sites() {
-        return Err(Error::InvalidInput(format!(
-            "hubbard_lattice: one U per site, got {} for {} sites",
-            u.len(),
-            lattice.sites()
-        )));
-    }
-    hubbard_peierls(lattice, hopping, u, mu, 0, 0.0)
+    check_u(lattice, u, "hubbard_lattice")?;
+    let terms = bond_terms(lattice, hopping, "hubbard_lattice", 0, 0.0, 0)?;
+    hubbard_of(lattice, u, mu, terms.terms().to_vec())
 }
 
 /// The Hubbard model under the vector potential `a` along the axis
@@ -161,18 +155,33 @@ pub(crate) fn hubbard_peierls(
     axis: usize,
     a: f64,
 ) -> Result<Model, Error> {
+    check_u(lattice, u, "hubbard_peierls")?;
+    let terms = bond_terms(lattice, hopping, "hubbard_peierls", axis, a, 0)?;
+    hubbard_of(lattice, u, mu, terms.terms().to_vec())
+}
+
+/// Check the interactions `u` of a Hubbard model on the lattice: one
+/// per site, the errors naming `caller`.
+fn check_u(lattice: &Lattice, u: &[f64], caller: &str) -> Result<(), Error> {
     if u.len() != lattice.sites() {
         return Err(Error::InvalidInput(format!(
-            "hubbard_peierls: one U per site, got {} for {} sites",
+            "{caller}: one U per site, got {} for {} sites",
             u.len(),
             lattice.sites()
         )));
     }
+    Ok(())
+}
+
+/// The Hubbard model on the lattice with the hopping `terms`, the
+/// interaction `sum_i u[i] n_iup n_idown` and `- mu N` added to them.
+///
+/// # Errors
+///
+/// Returns the errors of `Space::new`.
+fn hubbard_of(lattice: &Lattice, u: &[f64], mu: f64, mut terms: Vec<Term>) -> Result<Model, Error> {
     let sites = lattice.sites();
     let space = Space::new(fermions(sites))?;
-    let mut terms = bond_terms(lattice, hopping, "hubbard_peierls", axis, a, 0)?
-        .terms()
-        .to_vec();
     for (site, &u) in u.iter().enumerate() {
         terms.push(Term::new(
             Complex::from(u),
@@ -196,31 +205,20 @@ mod tests {
     use fir::math::max_abs_diff_real;
 
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Sector, Spin};
 
     use super::super::tj::tj_lattice;
-    use crate::diagonalization::diagonalize;
-    use crate::testing::{hamiltonian_block, hermiticity};
-
-    /// The eigenvalues of the model on the sector of the charges.
-    fn levels(model: &Model, charges: &[Charge]) -> Vec<f64> {
-        let sector = Sector::new(&model.space, charges).expect("sector");
-        diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            &[BlockBasis::Fock(sector)],
-            &DiagonalizationOpts::default(),
-        )
-        .expect("diagonalize")
-        .blocks()[0]
-            .evals
-            .clone()
-    }
+    use crate::testing::{hamiltonian_block, hermiticity, spectrum};
 
     /// Whether a request is refused as an invalid input.
     fn invalid<T>(result: Result<T, Error>) -> bool {
         matches!(result, Err(Error::InvalidInput(_)))
+    }
+
+    /// The eigenvalues of the model on the sector of the charges.
+    fn levels(model: &Model, charges: &[Charge]) -> Vec<f64> {
+        let sector = Sector::new(&model.space, charges).expect("sector");
+        spectrum(model, &[BlockBasis::Fock(sector)])
     }
 
     /// The cluster equals a hand-written expression, entry by entry.
@@ -375,13 +373,19 @@ mod tests {
     }
 
     /// A hopping shorter than the exchange, a flux the lattice does not
-    /// take and a list `u` of the wrong length are refused.
+    /// take and a list `u` of the wrong length are refused, the lattice
+    /// models naming the function asked.
     #[test]
     fn lattice_models_reject_invalid_requests() {
+        let refused = |result: Result<Model, Error>| match result {
+            Err(Error::InvalidInput(message)) => message,
+            Ok(_) => panic!("not refused"),
+            Err(other) => panic!("{other:?}"),
+        };
         let ring = Lattice::chain(4, true).expect("lattice");
         let open = Lattice::chain(4, false).expect("lattice");
         let square = Lattice::square(3, 3, [true; 2]).expect("lattice");
-        let honeycomb = Lattice::honeycomb(3, 3, [true; 2]).expect("lattice");
+        let honeycomb = Lattice::honeycomb(3, 3, [true; 2]).expect("honeycomb");
         let plain = Hopping {
             t: vec![1.0],
             flux: 0.0,
@@ -397,17 +401,25 @@ mod tests {
                 t: vec![],
                 flux: 0.0,
             },
-            vec![1.0],
+            &[1.0],
             0.0
         )));
-        assert!(invalid(hubbard_lattice(&open, &flux, &[4.0; 4], 0.0)));
-        assert!(invalid(hubbard_lattice(
-            &honeycomb,
-            &flux,
-            &vec![4.0; honeycomb.sites()],
-            0.0
-        )));
-        assert!(invalid(tj_lattice(&honeycomb, &flux, vec![0.3], 0.0)));
-        assert!(invalid(hubbard_lattice(&square, &plain, &[4.0; 8], 0.0)));
+        assert!(
+            refused(hubbard_lattice(&open, &flux, &[4.0; 4], 0.0)).starts_with("hubbard_lattice:")
+        );
+        assert!(
+            refused(hubbard_lattice(
+                &honeycomb,
+                &flux,
+                &vec![4.0; honeycomb.sites()],
+                0.0
+            ))
+            .starts_with("hubbard_lattice:")
+        );
+        assert!(invalid(tj_lattice(&honeycomb, &flux, &[0.3], 0.0)));
+        assert!(
+            refused(hubbard_lattice(&square, &plain, &[4.0; 8], 0.0))
+                .starts_with("hubbard_lattice:")
+        );
     }
 }

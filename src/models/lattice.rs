@@ -2,7 +2,8 @@
 // Project : RustED (风荷)
 // File    : src/models/lattice.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : named Bravais lattices with their distance shells and bonds
+// Purpose : named Bravais lattices: their constructors, their distance
+//           shells and their bonds
 //
 
 use std::cmp::Ordering;
@@ -31,6 +32,91 @@ pub struct Bond {
     pub vector: [f64; 3],
 }
 
+/// The kinds of named Bravais lattices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// The chain.
+    Chain,
+
+    /// The square lattice.
+    Square,
+
+    /// The triangular lattice.
+    Triangular,
+
+    /// The honeycomb lattice.
+    Honeycomb,
+
+    /// The kagome lattice.
+    Kagome,
+
+    /// The cubic lattice.
+    Cubic,
+
+    /// The body-centred cubic lattice.
+    Bcc,
+
+    /// The face-centred cubic lattice.
+    Fcc,
+}
+
+impl Kind {
+    /// The name of the lattice: `chain`, `square`, `triangular`,
+    /// `honeycomb`, `kagome`, `cubic`, `bcc` or `fcc`.
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Chain => "chain",
+            Kind::Square => "square",
+            Kind::Triangular => "triangular",
+            Kind::Honeycomb => "honeycomb",
+            Kind::Kagome => "kagome",
+            Kind::Cubic => "cubic",
+            Kind::Bcc => "bcc",
+            Kind::Fcc => "fcc",
+        }
+    }
+
+    /// The number of axes along which the lattice extends.
+    fn axes(self) -> usize {
+        match self {
+            Kind::Chain => 1,
+            Kind::Square | Kind::Triangular | Kind::Honeycomb | Kind::Kagome => 2,
+            Kind::Cubic | Kind::Bcc | Kind::Fcc => 3,
+        }
+    }
+
+    /// The number of sites in a cell.
+    fn per_cell(self) -> usize {
+        match self {
+            Kind::Chain | Kind::Square | Kind::Triangular | Kind::Cubic => 1,
+            Kind::Honeycomb | Kind::Bcc => 2,
+            Kind::Kagome => 3,
+            Kind::Fcc => 4,
+        }
+    }
+
+    /// The vectors of the cell: the hexagonal cell `(1, 0)` and
+    /// `(1 / 2, sqrt(3) / 2)` for the lattices of the triangular cells,
+    /// the cubic one otherwise.
+    fn vectors(self) -> [[f64; 3]; 3] {
+        match self {
+            Kind::Triangular | Kind::Honeycomb | Kind::Kagome => {
+                [[1.0, 0.0, 0.0], [0.5, height(), 0.0], [0.0, 0.0, 1.0]]
+            }
+            _ => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        }
+    }
+
+    /// The volume of the cell: `sqrt(3) / 2` for the hexagonal cell and
+    /// `1` otherwise.
+    fn volume(self) -> f64 {
+        match self {
+            Kind::Triangular | Kind::Honeycomb | Kind::Kagome => height(),
+            _ => 1.0,
+        }
+    }
+}
+
 /// A named lattice of whole cells.
 ///
 /// The lattice holds one block of `cells()` cells and the positions of
@@ -42,7 +128,7 @@ pub struct Bond {
 /// being the extent of the block along the direction.
 #[derive(Clone, Debug)]
 pub struct Lattice {
-    name: &'static str,
+    kind: Kind,
     cells: [usize; 3],
     periodic: [bool; 3],
     positions: Vec<[f64; 3]>,
@@ -50,10 +136,115 @@ pub struct Lattice {
 }
 
 impl Lattice {
+    /// The chain of `length` sites at `x = 0 .. length`, the bond of the
+    /// length `1`, periodic when `periodic` is set.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a length of zero.
+    pub fn chain(length: usize, periodic: bool) -> Result<Lattice, Error> {
+        if length == 0 {
+            return Err(Error::InvalidInput(
+                "Lattice::chain: the length is zero".to_owned(),
+            ));
+        }
+        Ok(assemble(
+            Kind::Chain,
+            [length, 1, 1],
+            [periodic, false, false],
+            &[[0.0; 3]],
+        ))
+    }
+
+    /// The square lattice of `lx` by `ly` cells, the bond of the length
+    /// `1`, periodic along the axes `0` and `1` as `periodic` says.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an edge of zero.
+    pub fn square(lx: usize, ly: usize, periodic: [bool; 2]) -> Result<Lattice, Error> {
+        plane(Kind::Square, lx, ly, periodic, &[[0.0; 3]])
+    }
+
+    /// The triangular lattice of `lx` by `ly` cells, the vectors
+    /// `(1, 0)` and `(1 / 2, sqrt(3) / 2)`, one site per cell and six
+    /// neighbours at the distance `1`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an edge of zero.
+    pub fn triangular(lx: usize, ly: usize, periodic: [bool; 2]) -> Result<Lattice, Error> {
+        plane(Kind::Triangular, lx, ly, periodic, &[[0.0; 3]])
+    }
+
+    /// The honeycomb lattice on the cells of the triangular one, two
+    /// sites per cell and three neighbours at the distance `1 / sqrt(3)`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an edge of zero.
+    pub fn honeycomb(lx: usize, ly: usize, periodic: [bool; 2]) -> Result<Lattice, Error> {
+        plane(
+            Kind::Honeycomb,
+            lx,
+            ly,
+            periodic,
+            &[[0.0; 3], [0.5, height() / 3.0, 0.0]],
+        )
+    }
+
+    /// The kagome lattice on the cells of the triangular one, three sites
+    /// per cell and four neighbours at the distance `1 / 2`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an edge of zero.
+    pub fn kagome(lx: usize, ly: usize, periodic: [bool; 2]) -> Result<Lattice, Error> {
+        plane(
+            Kind::Kagome,
+            lx,
+            ly,
+            periodic,
+            &[[0.0; 3], [0.5, 0.0, 0.0], [0.25, height() / 2.0, 0.0]],
+        )
+    }
+
+    /// The cubic lattice of `l` by `l` by `l` cells, periodic along the
+    /// three axes, six neighbours at the distance `1`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an edge of zero.
+    pub fn cubic(l: usize) -> Result<Lattice, Error> {
+        cube(Kind::Cubic, l, &[[0.0; 3]])
+    }
+
+    /// The body-centred cubic lattice, the cubic cells with the corner
+    /// and the body centre, eight neighbours at the distance `sqrt(3) / 2`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an edge of zero.
+    pub fn bcc(l: usize) -> Result<Lattice, Error> {
+        cube(Kind::Bcc, l, &[[0.0; 3], [0.5; 3]])
+    }
+
+    /// The face-centred cubic lattice, the cubic cells with the corner
+    /// and the three centres of the faces, twelve neighbours at the
+    /// distance `sqrt(2) / 2`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an edge of zero.
+    pub fn fcc(l: usize) -> Result<Lattice, Error> {
+        cube(
+            Kind::Fcc,
+            l,
+            &[[0.0; 3], [0.5, 0.5, 0.0], [0.5, 0.0, 0.5], [0.0, 0.5, 0.5]],
+        )
+    }
+
     /// The name of the lattice: `chain`, `square`, `triangular`,
     /// `honeycomb`, `kagome`, `cubic`, `bcc` or `fcc`.
     pub fn name(&self) -> &'static str {
-        self.name
+        self.kind.name()
+    }
+
+    /// The kind of the lattice.
+    pub(super) fn kind(&self) -> Kind {
+        self.kind
     }
 
     /// The number of sites.
@@ -79,7 +270,7 @@ impl Lattice {
     /// volume of a cell, `sqrt(3) / 2` for the hexagonal cell and `1`
     /// otherwise.
     pub fn volume(&self) -> f64 {
-        self.cells() as f64 * cell_volume(self.name)
+        self.cells() as f64 * self.kind.volume()
     }
 
     /// The number of the shells of distance, met from the site `0` to
@@ -97,8 +288,8 @@ impl Lattice {
     /// # Errors
     /// Returns `Error::InvalidInput` if `shell` is not a shell.
     pub fn neighbours(&self, shell: usize) -> Result<Vec<Bond>, Error> {
-        let distance = self.distance(shell)?;
-        let vectors = cell_vectors(self.name);
+        let distance = self.distance(shell, "neighbours")?;
+        let vectors = self.kind.vectors();
         let offsets = offsets(self.periodic);
         let mut bonds = Vec::new();
         for from in 0..self.positions.len() {
@@ -132,6 +323,7 @@ impl Lattice {
     /// # Errors
     /// Returns `Error::InvalidInput` if `shell` is not a shell.
     pub fn directed(&self, shell: usize) -> Result<Vec<Bond>, Error> {
+        self.distance(shell, "directed")?;
         let mut bonds = Vec::new();
         for bond in self.neighbours(shell)? {
             bonds.push(bond);
@@ -147,19 +339,19 @@ impl Lattice {
     /// Returns `Error::InvalidInput` if the lattice has no such axis
     /// or is open along it.
     pub fn shift(&self, axis: usize) -> Result<Vec<usize>, Error> {
-        if axis >= self.axes() {
+        if axis >= self.kind.axes() {
             return Err(Error::InvalidInput(format!(
                 "Lattice::shift: no axis {axis} on the {} lattice",
-                self.name
+                self.name()
             )));
         }
         if !self.periodic[axis] {
             return Err(Error::InvalidInput(format!(
                 "Lattice::shift: the {} lattice is open along the axis {axis}",
-                self.name
+                self.name()
             )));
         }
-        let per_cell = self.per_cell();
+        let per_cell = self.kind.per_cell();
         Ok((0..self.sites())
             .map(|site| {
                 let (cell, basis) = (site / per_cell, site % per_cell);
@@ -174,33 +366,15 @@ impl Lattice {
     ///
     /// # Errors
     ///
-    /// Returns `Error::InvalidInput` for a shell the lattice does not have.
-    fn distance(&self, shell: usize) -> Result<f64, Error> {
+    /// Returns `Error::InvalidInput` for a shell the lattice does not
+    /// have, the message naming `caller`.
+    fn distance(&self, shell: usize, caller: &str) -> Result<f64, Error> {
         self.shells.get(shell).copied().ok_or_else(|| {
             Error::InvalidInput(format!(
-                "Lattice::neighbours: the shell {shell} is not one of the {} shells",
+                "Lattice::{caller}: the shell {shell} is not one of the {} shells",
                 self.shells.len()
             ))
         })
-    }
-
-    /// The number of axes along which the lattice extends.
-    fn axes(&self) -> usize {
-        match self.name {
-            "chain" => 1,
-            "square" | "triangular" | "honeycomb" | "kagome" => 2,
-            _ => 3,
-        }
-    }
-
-    /// The number of sites in a cell.
-    fn per_cell(&self) -> usize {
-        match self.name {
-            "honeycomb" | "bcc" => 2,
-            "kagome" => 3,
-            "fcc" => 4,
-            _ => 1,
-        }
     }
 
     /// The coordinates of the cell of the index `cell`.
@@ -224,15 +398,53 @@ pub(super) fn height() -> f64 {
     3.0f64.sqrt() / 2.0
 }
 
+/// The two-dimensional lattice `kind` of `lx` by `ly` cells with the
+/// sites `basis` in each.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidInput` for an edge of zero cells.
+fn plane(
+    kind: Kind,
+    lx: usize,
+    ly: usize,
+    periodic: [bool; 2],
+    basis: &[[f64; 3]],
+) -> Result<Lattice, Error> {
+    if lx == 0 || ly == 0 {
+        return Err(Error::InvalidInput(format!(
+            "Lattice::{}: {lx} by {ly} cells, an edge is zero",
+            kind.name()
+        )));
+    }
+    Ok(assemble(
+        kind,
+        [lx, ly, 1],
+        [periodic[0], periodic[1], false],
+        basis,
+    ))
+}
+
+/// The cubic lattice `kind` of `l` by `l` by `l` cells with the sites
+/// `basis` in each.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidInput` for an edge of zero cells.
+fn cube(kind: Kind, l: usize, basis: &[[f64; 3]]) -> Result<Lattice, Error> {
+    if l == 0 {
+        return Err(Error::InvalidInput(format!(
+            "Lattice::{}: the edge is zero",
+            kind.name()
+        )));
+    }
+    Ok(assemble(kind, [l, l, l], [true; 3], basis))
+}
+
 /// The lattice of `cells` cells with the sites `basis` in each, with
 /// its shells of distance counted from the site `0`.
-pub(super) fn assemble(
-    name: &'static str,
-    cells: [usize; 3],
-    periodic: [bool; 3],
-    basis: &[[f64; 3]],
-) -> Lattice {
-    let vectors = cell_vectors(name);
+fn assemble(kind: Kind, cells: [usize; 3], periodic: [bool; 3], basis: &[[f64; 3]]) -> Lattice {
+    let vectors = kind.vectors();
     let mut positions = Vec::with_capacity(basis.len() * cells[0] * cells[1] * cells[2]);
     for a in 0..cells[0] {
         for b in 0..cells[1] {
@@ -263,29 +475,11 @@ pub(super) fn assemble(
         }
     }
     Lattice {
-        name,
+        kind,
         cells,
         periodic,
         positions,
         shells,
-    }
-}
-
-/// The vectors of the cell of the named lattice.
-fn cell_vectors(name: &str) -> [[f64; 3]; 3] {
-    match name {
-        "triangular" | "honeycomb" | "kagome" => {
-            [[1.0, 0.0, 0.0], [0.5, height(), 0.0], [0.0, 0.0, 1.0]]
-        }
-        _ => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-    }
-}
-
-/// The volume of the cell of the named lattice.
-fn cell_volume(name: &str) -> f64 {
-    match name {
-        "triangular" | "honeycomb" | "kagome" => height(),
-        _ => 1.0,
     }
 }
 
@@ -549,5 +743,37 @@ mod tests {
         assert_eq!(fcc.position(3), [0.0, 0.5, 0.5]);
         let kagome = Lattice::kagome(1, 1, [false; 2]).expect("the lattice");
         assert_eq!(kagome.position(2), [0.25, height() / 2.0, 0.0]);
+    }
+
+    /// A zero edge, an unknown shell, a missing axis and an open axis
+    /// are reported as invalid inputs naming the function asked.
+    #[test]
+    fn wrong_requests_are_reported() {
+        fn invalid<T: std::fmt::Debug>(result: Result<T, Error>, name: &str) {
+            match result {
+                Err(Error::InvalidInput(message)) => {
+                    assert!(message.starts_with(name), "{message}");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        invalid(Lattice::chain(0, true), "Lattice::chain:");
+        invalid(Lattice::square(0, 1, [true; 2]), "Lattice::square:");
+        invalid(Lattice::square(1, 0, [true; 2]), "Lattice::square:");
+        invalid(Lattice::triangular(0, 1, [true; 2]), "Lattice::triangular:");
+        invalid(Lattice::honeycomb(0, 1, [true; 2]), "Lattice::honeycomb:");
+        invalid(Lattice::kagome(0, 1, [true; 2]), "Lattice::kagome:");
+        invalid(Lattice::cubic(0), "Lattice::cubic:");
+        invalid(Lattice::bcc(0), "Lattice::bcc:");
+        invalid(Lattice::fcc(0), "Lattice::fcc:");
+
+        let lattice = Lattice::square(3, 3, [true; 2]).expect("the lattice");
+        invalid(lattice.neighbours(99), "Lattice::neighbours:");
+        invalid(lattice.directed(99), "Lattice::directed:");
+        invalid(lattice.shift(2), "Lattice::shift:");
+        let open = Lattice::square(3, 3, [false; 2]).expect("the lattice");
+        invalid(open.shift(0), "Lattice::shift:");
+        let open_chain = Lattice::chain(3, false).expect("the lattice");
+        invalid(open_chain.shift(0), "Lattice::shift:");
     }
 }

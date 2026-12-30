@@ -7,8 +7,9 @@
 
 use crate::hilbert::FactorId;
 
-/// An elementary operator acting on one factor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// An elementary operator acting on one factor, ordered by kind, then
+/// by factor and occupation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Elem {
     /// Annihilate the factor: `c` for a fermion, `b` for a boson.
     Annihilate(FactorId),

@@ -14,12 +14,14 @@ use crate::hilbert::{Factor, FactorId, Space};
 use crate::models::{Lattice, Model};
 use crate::operators::{Elem, Expr, Term};
 
+use crate::models::model::check_bonds;
+
 /// The parameters of a Heisenberg model: spin-`S` sites with XXZ
 /// bonds, in a field along `S^z`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Heisenberg {
-    /// Twice the spin of every site, `S_i = sites[i] / 2`.
-    pub sites: Vec<usize>,
+    /// Twice the spin of every site, `S_i = s2[i] / 2`.
+    pub s2: Vec<usize>,
 
     /// The bonds `(i, j, j_ex, delta)` between the sites `i` and `j`,
     /// each contributing
@@ -41,50 +43,39 @@ pub struct Heisenberg {
 /// Returns `Error::InvalidInput` for a model without a site and for a
 /// bond that is not between two distinct sites, and the errors of
 /// `Space::new`.
-pub fn heisenberg_model(parameters: &Heisenberg) -> Result<Model, Error> {
-    let sites = &parameters.sites;
-    if sites.is_empty() {
+pub fn heisenberg_cluster(parameters: &Heisenberg) -> Result<Model, Error> {
+    let s2 = &parameters.s2;
+    if s2.is_empty() {
         return Err(Error::InvalidInput(
-            "heisenberg_model: at least one site".to_owned(),
+            "heisenberg_cluster: at least one site".to_owned(),
         ));
     }
-    for &(i, j, _, _) in &parameters.bonds {
-        if i >= sites.len() || j >= sites.len() || i == j {
-            return Err(Error::InvalidInput(format!(
-                "heisenberg_model: the bond ({i}, {j}) is not between two distinct sites"
-            )));
-        }
-    }
-    let ids: Vec<FactorId> = (0..sites.len()).map(FactorId::new).collect();
+    check_bonds(
+        parameters.bonds.iter().map(|&(i, j, _, _)| (i, j)),
+        s2.len(),
+        "sites",
+        "heisenberg_cluster",
+    )?;
     let space = Space::new(
-        ids.iter()
-            .enumerate()
-            .map(|(site, _)| Factor::Spin {
-                site,
-                s2: sites[site],
-            })
+        (0..s2.len())
+            .map(|site| Factor::Spin { site, s2: s2[site] })
             .collect(),
     )?;
     let mut terms = Vec::new();
     for &(i, j, j_ex, delta) in &parameters.bonds {
+        let (a, b) = (FactorId::new(i), FactorId::new(j));
         let flip = Complex::from(j_ex / 2.0);
         terms.push(Term::new(
             Complex::from(j_ex * delta),
-            vec![Elem::Sz(ids[i]), Elem::Sz(ids[j])],
+            vec![Elem::Sz(a), Elem::Sz(b)],
         ));
-        terms.push(Term::new(
-            flip,
-            vec![Elem::Splus(ids[i]), Elem::Sminus(ids[j])],
-        ));
-        terms.push(Term::new(
-            flip,
-            vec![Elem::Sminus(ids[i]), Elem::Splus(ids[j])],
-        ));
+        terms.push(Term::new(flip, vec![Elem::Splus(a), Elem::Sminus(b)]));
+        terms.push(Term::new(flip, vec![Elem::Sminus(a), Elem::Splus(b)]));
     }
     if parameters.field != 0.0 {
         let field = Complex::from(parameters.field);
-        for &id in &ids {
-            terms.push(Term::new(field, vec![Elem::Sz(id)]));
+        for site in 0..s2.len() {
+            terms.push(Term::new(field, vec![Elem::Sz(FactorId::new(site))]));
         }
     }
     Ok(Model {
@@ -120,7 +111,7 @@ pub struct ShellExchange {
 /// `0 .. exchange.j.len()`,
 /// `j[s] (delta[s] S_i^z S_j^z + (S_i^x S_j^x + S_i^y S_j^y))`
 /// `+ D . (S_i x S_j)` with `D = dm[s] d_hat` along the bond, and the
-/// field `field sum_i S_i^z`, the convention of `heisenberg_model`. The
+/// field `field sum_i S_i^z`, the convention of `heisenberg_cluster`. The
 /// terms of `D` are written for a shell of `dm[s]` nonzero alone,
 /// sixteen a bond: a shell of the Dm zero keeps the three terms of the
 /// exchange. The model has no fermions, its `n_orbitals` being `0`.
@@ -142,18 +133,16 @@ pub fn heisenberg_lattice(lattice: &Lattice, exchange: &ShellExchange) -> Result
         )));
     }
     let sites = lattice.sites();
-    let ids: Vec<FactorId> = (0..sites).map(FactorId::new).collect();
     let space = Space::new(
-        ids.iter()
-            .enumerate()
-            .map(|(site, _)| Factor::Spin { site, s2: 1 })
+        (0..sites)
+            .map(|site| Factor::Spin { site, s2: 1 })
             .collect(),
     )?;
     let mut terms = Vec::new();
     for shell in 0..exchange.j.len().min(lattice.shells()) {
         let j = exchange.j[shell];
         for bond in lattice.neighbours(shell)? {
-            let (a, b) = (ids[bond.from], ids[bond.to]);
+            let (a, b) = (FactorId::new(bond.from), FactorId::new(bond.to));
             // a term of the coefficient zero is left out: that of `S^z S^z`
             // at the exchange zero or at the anisotropy zero, the two of
             // the plane at the exchange zero, the sixteen of the Dm zero.
@@ -179,8 +168,8 @@ pub fn heisenberg_lattice(lattice: &Lattice, exchange: &ShellExchange) -> Result
     }
     if exchange.field != 0.0 {
         let field = Complex::from(exchange.field);
-        for &id in &ids {
-            terms.push(Term::new(field, vec![Elem::Sz(id)]));
+        for site in 0..sites {
+            terms.push(Term::new(field, vec![Elem::Sz(FactorId::new(site))]));
         }
     }
     Ok(Model {
@@ -277,8 +266,8 @@ mod tests {
     fn two_spins_take_the_energies_of_the_total_spin() {
         for (s1, s2) in [(1, 1), (1, 2), (2, 2), (2, 3), (3, 1), (1, 4)] {
             for j_ex in [1.0, -2.0, 0.7] {
-                let model = heisenberg_model(&Heisenberg {
-                    sites: vec![s1, s2],
+                let model = heisenberg_cluster(&Heisenberg {
+                    s2: vec![s1, s2],
                     bonds: vec![(0, 1, j_ex, 1.0)],
                     field: 0.0,
                 })
@@ -298,8 +287,8 @@ mod tests {
     #[test]
     fn spin_half_dimer() {
         let j = 1.3;
-        let dimer = heisenberg_model(&Heisenberg {
-            sites: vec![1, 1],
+        let dimer = heisenberg_cluster(&Heisenberg {
+            s2: vec![1, 1],
             bonds: vec![(0, 1, j, 1.0)],
             field: 0.0,
         })
@@ -339,8 +328,8 @@ mod tests {
             (1.3, 0.0, 0.0),
             (1.3, 3.0, 0.0),
         ] {
-            let model = heisenberg_model(&Heisenberg {
-                sites: vec![1, 1],
+            let model = heisenberg_cluster(&Heisenberg {
+                s2: vec![1, 1],
                 bonds: vec![(0, 1, j, delta)],
                 field: h,
             })
@@ -352,8 +341,8 @@ mod tests {
             );
         }
         for (s2, h) in [(3, 0.7), (4, -1.5)] {
-            let lone = heisenberg_model(&Heisenberg {
-                sites: vec![s2],
+            let lone = heisenberg_cluster(&Heisenberg {
+                s2: vec![s2],
                 bonds: Vec::new(),
                 field: h,
             })
@@ -373,22 +362,22 @@ mod tests {
     #[test]
     fn invalid_parameters_are_rejected() {
         let empty = Heisenberg {
-            sites: Vec::new(),
+            s2: Vec::new(),
             bonds: Vec::new(),
             field: 0.0,
         };
         assert!(matches!(
-            heisenberg_model(&empty),
+            heisenberg_cluster(&empty),
             Err(Error::InvalidInput(_))
         ));
         for bond in [(0, 0, 1.0, 1.0), (0, 2, 1.0, 1.0), (3, 1, 1.0, 1.0)] {
             let model = Heisenberg {
-                sites: vec![1, 1],
+                s2: vec![1, 1],
                 bonds: vec![bond],
                 field: 0.0,
             };
             assert!(
-                matches!(heisenberg_model(&model), Err(Error::InvalidInput(_))),
+                matches!(heisenberg_cluster(&model), Err(Error::InvalidInput(_))),
                 "{bond:?}"
             );
         }
@@ -425,8 +414,8 @@ mod tests {
             },
         )
         .expect("model");
-        let model = heisenberg_model(&Heisenberg {
-            sites: vec![1; 6],
+        let model = heisenberg_cluster(&Heisenberg {
+            s2: vec![1; 6],
             bonds: bonds(1.0, 1.0),
             field: 0.0,
         })
@@ -448,8 +437,8 @@ mod tests {
             },
         )
         .expect("model");
-        let model = heisenberg_model(&Heisenberg {
-            sites: vec![1; 6],
+        let model = heisenberg_cluster(&Heisenberg {
+            s2: vec![1; 6],
             bonds: bonds(1.0, 2.0),
             field: 0.3,
         })

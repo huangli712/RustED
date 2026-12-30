@@ -10,16 +10,14 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Space};
 use crate::models::Model;
-use crate::operators::{Elem, Expr};
-
-use crate::operators::constant;
+use crate::operators::{Elem, Expr, Term};
 
 /// The parameters of a spin-boson model: a localized spin `S` with the
 /// coupling `lambda_k` of every bosonic mode to `S^z`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpinBoson {
     /// Twice the spin `S` of the localized spin.
-    pub spin: usize,
+    pub s2: usize,
 
     /// The maximal retained occupation number of every bosonic mode.
     pub n_max: usize,
@@ -56,22 +54,30 @@ pub fn spin_boson_model(parameters: &SpinBoson) -> Result<Model, Error> {
         .collect();
     factors.push(Factor::Spin {
         site: 0,
-        s2: parameters.spin,
+        s2: parameters.s2,
     });
     let space = Space::new(factors)?;
     let localized = FactorId::new(modes);
-    let mut expr = constant(Complex::ZERO);
+    let mut terms = Vec::new();
     for k in 0..modes {
         let mode = FactorId::new(k);
         let coupling = Complex::from(parameters.lambda[k]);
-        expr = expr
-            + Expr::new(Complex::from(parameters.omega[k]), vec![Elem::Number(mode)])
-            + Expr::new(coupling, vec![Elem::Sz(localized), Elem::Annihilate(mode)])
-            + Expr::new(coupling, vec![Elem::Sz(localized), Elem::Create(mode)]);
+        terms.push(Term::new(
+            Complex::from(parameters.omega[k]),
+            vec![Elem::Number(mode)],
+        ));
+        terms.push(Term::new(
+            coupling,
+            vec![Elem::Sz(localized), Elem::Annihilate(mode)],
+        ));
+        terms.push(Term::new(
+            coupling,
+            vec![Elem::Sz(localized), Elem::Create(mode)],
+        ));
     }
     Ok(Model {
         space,
-        hamiltonian: expr,
+        hamiltonian: Expr::from_terms(terms),
         n_orbitals: 0,
     })
 }
@@ -148,7 +154,7 @@ mod tests {
         for (spin, n_max) in [(1usize, 4usize), (2, 3), (1, 2)] {
             for (omega, lambda) in [(vec![1.1], vec![0.7]), (vec![1.1, 0.6], vec![0.7, -0.4])] {
                 let model = spin_boson_model(&SpinBoson {
-                    spin,
+                    s2: spin,
                     n_max,
                     omega: omega.clone(),
                     lambda: lambda.clone(),
@@ -172,7 +178,7 @@ mod tests {
     #[test]
     fn invalid_parameters_are_rejected() {
         let boson = SpinBoson {
-            spin: 1,
+            s2: 1,
             n_max: 2,
             omega: vec![1.0],
             lambda: vec![0.3],
