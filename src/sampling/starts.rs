@@ -123,3 +123,74 @@ pub(crate) fn gaussian_start(
     slice_normalize(&mut v);
     v
 }
+
+#[cfg(test)]
+mod tests {
+    use fir::complex::Complex;
+
+    use fir::linalg::slice_dotc;
+
+    use super::StartKind;
+
+    use super::{gaussian_or_basis_start, gaussian_start, start_count, uniform_or_basis_start};
+
+    /// `Random` takes the `samples`, `Basis` every state of the block.
+    #[test]
+    fn the_start_count_follows_the_kind() {
+        assert_eq!(start_count(4, StartKind::Random, 7), 7);
+        assert_eq!(start_count(4, StartKind::Basis, 7), 4);
+    }
+
+    /// `Basis` gives the unit vector `i`; `Random` gives a vector of the
+    /// unit norm, the same for the same seed and another one for another
+    /// start vector.
+    #[test]
+    fn the_uniform_start_is_a_unit_vector_of_its_own() {
+        let basis = uniform_or_basis_start(StartKind::Basis, 3, 0, 0, 1);
+        assert_eq!(basis, vec![Complex::ZERO, Complex::ONE, Complex::ZERO]);
+
+        let dim = 8;
+        let first = uniform_or_basis_start(StartKind::Random, dim, 11, 2, 0);
+        let again = uniform_or_basis_start(StartKind::Random, dim, 11, 2, 0);
+        let other = uniform_or_basis_start(StartKind::Random, dim, 11, 2, 1);
+        assert_eq!(first, again);
+        assert_ne!(first, other);
+        assert!((slice_dotc(&first, &first).re - 1.0).abs() < 1e-12);
+    }
+
+    /// The Gaussian start is of the unit norm and determined by its
+    /// seed; orthogonal to the `low` states it is projected onto their
+    /// complement and stays of the unit norm.
+    #[test]
+    fn the_gaussian_start_is_a_unit_vector_orthogonal_to_the_low_states() {
+        let dim = 6;
+        let plain = gaussian_start(5, 0, 0, dim, &[]);
+        assert_eq!(plain, gaussian_start(5, 0, 0, dim, &[]));
+        assert_ne!(plain, gaussian_start(5, 0, 1, dim, &[]));
+        assert!((slice_dotc(&plain, &plain).re - 1.0).abs() < 1e-12);
+
+        let low: Vec<Vec<Complex>> = (0..2)
+            .map(|r| {
+                let mut state = vec![Complex::ZERO; dim];
+                state[r] = Complex::ONE;
+                state
+            })
+            .collect();
+        let high = gaussian_start(9, 1, 0, dim, &low);
+        assert!((slice_dotc(&high, &high).re - 1.0).abs() < 1e-12);
+        for state in &low {
+            assert!(slice_dotc(state, &high).abs() < 1e-12);
+        }
+    }
+
+    /// The two kinds give the basis vector `r` and the Gaussian one.
+    #[test]
+    fn the_gaussian_or_basis_start_follows_the_kind() {
+        let basis = gaussian_or_basis_start(StartKind::Basis, 3, 0, 0, 2);
+        assert_eq!(basis, vec![Complex::ZERO, Complex::ZERO, Complex::ONE]);
+        assert_eq!(
+            gaussian_or_basis_start(StartKind::Random, 3, 0, 0, 2),
+            gaussian_start(0, 0, 2, 3, &[])
+        );
+    }
+}
