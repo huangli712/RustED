@@ -887,7 +887,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   profile from the lines of the Ritz states of the Krylov bases the
   resolvent certifies at the energies, `I = sum_m p_m sum_j w_j L(omega -
   edge - theta_j + E_m)` over the spectral measure of every hole block
-  (`measure` of `src/krylov/resolvent.rs`); the line
+  (`spectral_measure` of `src/krylov/resolvent.rs`); the line
   shape of `rixs_lanczos` applies to the final states as in `rixs`.
   The Lanczos parameters, `krylov`, `tolerance` and `budget`, come
   from a `ResolventOpts` argument: `XasOpts` and `RixsOpts` carry the
@@ -4380,6 +4380,41 @@ keep their names; only the files and the private helpers moved.
    (`arnoldi.rs`) and the shifted solves from it (`shifted.rs`), the
    Lanczos solver (`lanczos.rs`) and its basis (`basis.rs`) are pairs of
    subjects with two single-word files each.
+
+The review of the same day went further; `ArnoldiResolvent` is the only
+public name that changed.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `krylov` | the bound of the integral in `propagate.rs` | `certificate.rs` |
+| `krylov` | `LanczosBasis::continued_fraction` | `tridiagonal::continued_fraction` |
+| `krylov` | `TridiagonalData` | `JacobiMatrix` |
+| `krylov` | `ArnoldiResolvent` | `Solved` |
+| `krylov` | `Arnoldi::shifts` | `Arnoldi::solve` |
+| `krylov` | `resolvent::measure` | `resolvent::spectral_measure` |
+| `krylov` | `workspace::admitted` | `workspace::peak_within` |
+| `krylov` | `krylov::solve` | `krylov::dispatch` |
+
+ * The residuals by name: `ritz::true_residual` (by the product),
+   `davidson::residual_norm` and `davidson::residual_vector` (from the
+   image), `tridiagonal::three_term` (the subtraction of the recurrence)
+   and `Arnoldi::terminal`, the coupling that leaves the basis, as
+   `Tridiagonal::terminal`.
+ * The Lanczos and the Davidson solvers name their parts alike:
+   `Search`, `deflated`, `capacity_with_restart` and `capacity`.
+   `krylov::dispatch` routes a deflated search to the one of
+   `opts.method` and refuses the Davidson method without a diagonal
+   under its own name.
+ * The entry points check their inputs through `product::check_space`
+   and `product::check_start` beside `workspace::check_krylov`, each
+   under the name of the entry: `resolvent` and `spectral_measure` no
+   longer leak `tridiagonalize` in their messages.
+ * `lanczos` ignores `davidson_block_size`, as `davidson` ignores
+   `method`; the Davidson entry refuses a block of no vector.
+ * The tests live with what they test: the Davidson tests of
+   `dispatch.rs` in `davidson.rs`, the shifted solves of `arnoldi.rs`
+   in `shifted.rs`, the Jacobi matrix and the stored basis with their
+   own tests.
 
 ### Symmetry (2026-12-30)
 

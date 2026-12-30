@@ -804,8 +804,9 @@ fn ion() -> (Space, Expr, Transition, Vec<Vec<FactorId>>, Vec<usize>) {
     )
     .expect("the Coulomb")
         + levels(-7.0, &core)
-        + Expr::from_one_body(&space, &valence, &spin_orbit(2, 0.08)).expect("one body")
-        + Expr::from_one_body(&space, &core, &spin_orbit(1, 0.6)).expect("one body")
+        + Expr::from_one_body(&space, &valence, &spin_orbit(2, 0.08).expect("zeta"))
+            .expect("one body")
+        + Expr::from_one_body(&space, &core, &spin_orbit(1, 0.6).expect("zeta")).expect("one body")
         + Expr::from_one_body(&space, &valence, &field).expect("one body")
         + zeeman(0.02, &valence);
     let transition = Transition {
