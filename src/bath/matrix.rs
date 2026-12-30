@@ -382,7 +382,7 @@ mod tests {
 
     use crate::dense::MatrixExt;
 
-        use crate::testing::matrices_agree;
+    use crate::testing::matrices_agree;
 
     /// The hybridization matrix `sum_k W_k / (z - eps_k)` of the `levels`.
     pub(crate) fn matrix_star(levels: &[(f64, DenseMat)], z: Complex) -> DenseMat {
