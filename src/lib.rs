@@ -42,7 +42,7 @@
 //!   `rixs_transient`, `xps`, `xps_transient`) and the phonon
 //!   satellites (`xas_vibronic`)
 //! * act on a state vector by the exponential of a Hamiltonian with a
-//!   certificate (`exp_iht`), evolve a state vector in real time with its
+//!   certificate (`propagate`), evolve a state vector in real time with its
 //!   single-time expectation values and its entanglement (`evolve_state`,
 //!   `evolve_quench`) and with its two-time correlators and the Green's
 //!   functions of modes (`evolve_two_time`, `evolve_greens`), take the

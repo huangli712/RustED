@@ -2413,7 +2413,7 @@ where both take the Lanczos recursion.
 
 ## Krylov exponential action
 
-`src/krylov/propagate.rs`: `exp_iht(dim, matvec, v, times, opts)` gives
+`src/krylov/propagate.rs`: `propagate(dim, matvec, v, times, opts)` gives
 `e^{-iHt} v` for every `t` of `times`, `H` a Hermitian operator of the
 dimension `dim` given by its product `matvec(x) = H x`, with a
 certificate of the error of the result. `PropagatorOpts { krylov,
@@ -2502,8 +2502,8 @@ is given.
    ends in `NotConverged`: give a larger tolerance or shorter steps.
    `keep_state` records the state vector on every recorded step, `16`
    bytes per amplitude, and is off by default.
- * Every step is one call of `exp_iht` on the action of the Hamiltonian
-   of the step on the block: a step that `exp_iht` does not certify
+ * Every step is one call of `propagate` on the action of the Hamiltonian
+   of the step on the block: a step that `propagate` does not certify
    within its tolerance is `Error::NotConverged`, and `norm_error` is
    the largest bound of the norm over the steps. The operators of two
    times still go through `OperatorEvolution`.
@@ -2571,7 +2571,7 @@ of times is taken at a time.
    into another block of the list; an image in none of the blocks is
    `Error::InvalidInput`. Pairs sharing `y`, the same reference, share
    its propagation.
- * The image `y|psi_m^s>` is propagated from `t_m` on, one `exp_iht` on
+ * The image `y|psi_m^s>` is propagated from `t_m` on, one `propagate` on
    the block of the image per step, and at every recorded `n` within
    `opts.tau_max` the propagated image is carried back by `x` and read
    against `|psi_n^s>`: the operators are never formed and the cost is
@@ -2614,7 +2614,7 @@ of times is taken at a time.
    one particle more and one less must be among the `blocks`: the images
    of `c_b^dag` lie in the first, those of `c_b` in the second.
  * `TwoTimeOpts { krylov, tolerance, tau_max, budget }`: the settings of
-   `exp_iht` as `StateEvolutionOpts` gives them; the largest time difference in
+   `propagate` as `StateEvolutionOpts` gives them; the largest time difference in
    recorded steps, every pair by default, a pair of times beyond it not
    part of the result and refused by `correlator`; the budget of the
    whole call, including the initial ensemble, the tables of the pairs,
@@ -2656,7 +2656,7 @@ the current, the frequencies and the intensity.
   * The step `k` of the width `dt` is driven by the Peierls
     Hamiltonian `hubbard_peierls` at the vector potential of the
     midpoint of the step, `(k + 1/2) dt`, and the state crosses a
-    step by `exp_iht` with at most `krylov` vectors: the series of
+    step by `propagate` with at most `krylov` vectors: the series of
     the drive is the one of the pulse sampled at the midpoints, as
     for `evolve_state`. At the end `t_k = k dt` of a step the current
     operator `J_axis = dH / dA`, `current_at` at `A(t_k)`, and the
@@ -3012,7 +3012,7 @@ before and 315 after:
    `Nonlinear`, `response_functions`, `Width`, `Branch`,
    `ContourGreen` and `contour_green`;
  * the linear algebra: `ArnoldiOpts`, `Shifted`, `arnoldi_resolvent`,
-   `PropagatorOpts`, `Propagated` and `exp_iht`;
+   `PropagatorOpts`, `Propagated` and `propagate`;
  * the atomic data and the momenta of the models: `AtomicShells`,
    `atom_data`, `atom_keys`, `edge_data`, `edge_data_all`, `elements`,
    `Wybourne`, `crystal_field_wybourne`, `cubic_f`, `clebsch_gordan`
@@ -3779,7 +3779,7 @@ of `mod.rs` reach `TOLERANCE`, `cell_vectors`, `cell_volume`, `offsets`,
 `products`, `translation`, `norm`, `compare`, `reversed` and `representative`.
 Five of them serve a test that stayed behind: `NODES` and `WEIGHTS` of
 `realtime/magnus.rs`, `random_unit` of `thermal/ftlm/starts.rs`,
-`expectation_as` of `diagonalization/partial_spectrum.rs`, `union` of
+`expectation_with_table` of `diagonalization/partial_spectrum.rs`, `union` of
 `diagonalization/operators.rs` and `height` of `models/lattice/build.rs`.
 
 The entry above, on the thirteenth split, says that `correlators` of
@@ -4394,6 +4394,7 @@ public name that changed.
 | `krylov` | `resolvent::measure` | `resolvent::spectral_measure` |
 | `krylov` | `workspace::admitted` | `workspace::peak_within` |
 | `krylov` | `krylov::solve` | `krylov::dispatch` |
+| `krylov` | `krylov::exp_iht` | `krylov::propagate`, the error prefix `propagate:` |
 
  * The residuals by name: `ritz::true_residual` (by the product),
    `davidson::residual_norm` and `davidson::residual_vector` (from the
@@ -4807,3 +4808,21 @@ replacements have no compatibility aliases.
    the Gaunt blocks; the coefficients and the sums are built as before.
  * The test of the refusals of `Expr::from_coulomb` lives in
    `operators/coulomb.rs`, which had no tests.
+
+### Function names (2026-12-31)
+
+The review of every function name of the crate; the names of the tests
+are sentences and stay as they are. The public `exp_iht` is in the
+Krylov table above, the rest is private or `pub(crate)`.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `thermal`, `greens`, `diagonalization` | `ftlm_as`, `tail_as`, `tau_as`, `expectation_as` | `*_with_table`: the boolean `table` accepts the transition-table representation, `_as` read as a conversion |
+| `thermal` | `admission::refused` | `admission::refusal`, the wrapped error |
+| `sampling` | `shards::distinct` | `shards::check_distinct`, the shards have distinct labels |
+| `blocks` | `projection::without_column` | `projection::no_column`, the error of an empty projection |
+| `testing` | `sample_ops` | `sample_operators` |
+
+ * `testing::near` is `slices_close` beside `matrices_close`; the
+   private `near` of `realtime/twotime.rs` (two scalars) and of
+   `xray/geometry.rs` (two `[f64; 3]`) are different things and stay.
