@@ -471,8 +471,8 @@ fn assemble(
     let h_dd = Expr::from_coulomb(space, &CoulombTensor::from_slater(&dd)?, &d)?;
     let h_pd = Expr::from_coulomb(space, &CoulombTensor::from_slater(&pd)?, &dp)?;
 
-    let soc_d = Expr::from_one_body(space, &d, &spin_orbit(2, p.zeta_d))?;
-    let soc_p = Expr::from_one_body(space, &core, &spin_orbit(1, p.zeta_p))?;
+    let soc_d = Expr::from_one_body(space, &d, &spin_orbit(2, p.zeta_d)?)?;
+    let soc_p = Expr::from_one_body(space, &core, &spin_orbit(1, p.zeta_p)?)?;
     let field_d = with_spin(&crystal_field(CrystalField::Cubic { ten_dq: p.ten_dq })?);
     let field_l = with_spin(&crystal_field(CrystalField::Cubic { ten_dq: p.ten_dq_l })?);
     let cf_d = Expr::from_one_body(space, &d, &field_d)?;
@@ -499,7 +499,7 @@ fn assemble(
 /// The field `b_z (L_z + 2 S_z) + h_z S_z` on the ten `3d` spin
 /// orbitals.
 pub fn field_matrix(field: Field) -> DenseMat {
-    let lz = with_spin(&angular_momentum(2).0);
+    let lz = with_spin(&angular_momentum(2).z);
     let mut h = DenseMat::zeros(10);
     for a in 0..5 {
         for s in 0..2 {

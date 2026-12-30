@@ -20,6 +20,7 @@ use std::ops::Range;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use rusted::atomic::AngularMomentum;
 use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::error::Error;
 use rusted::hilbert::{FactorId, Sector, Space};
@@ -178,7 +179,11 @@ pub fn rotations() -> Vec<(&'static str, [f64; 3], f64)> {
 /// Returns the errors of `Expr::from_one_body`.
 pub fn generator(space: &Space, valence: &[FactorId], axis: [f64; 3]) -> Result<Expr, Error> {
     let norm = axis.iter().map(|x| x * x).sum::<f64>().sqrt();
-    let (lz, ladd, lminus) = angular_momentum(2);
+    let AngularMomentum {
+        z: lz,
+        plus: ladd,
+        minus: lminus,
+    } = angular_momentum(2);
     let mut shell = DenseMat::zeros(5);
     for i in 0..5 {
         for j in 0..5 {

@@ -566,7 +566,7 @@ fn assemble(
         }],
     };
     let h_pd = Expr::from_coulomb(space, &CoulombTensor::from_slater(&pd)?, &dp)?;
-    let soc = spin_orbit(2, p.zeta_d);
+    let soc = spin_orbit(2, p.zeta_d)?;
     let soc_first = Expr::from_one_body(space, &first, &soc)?;
     let soc_second = Expr::from_one_body(space, &second, &soc)?;
     let cubic = with_spin(&crystal_field(CrystalField::Cubic { ten_dq: p.ten_dq })?);
@@ -601,7 +601,7 @@ fn assemble(
         + level(space, &second, p.e_d())?
         + level(space, &bridge, p.e_l() + ligand_field(p))?
         + level(space, &core, p.e_p_hole() + 2.0 * p.core_levels_shift())?
-        + Expr::from_one_body(space, &core, &spin_orbit(1, p.zeta_p))?
+        + Expr::from_one_body(space, &core, &spin_orbit(1, p.zeta_p)?)?
         + h_pd;
     Ok((h_initial, h_hole))
 }

@@ -80,7 +80,7 @@ fn copper() -> Result<Solved> {
         kind: TransitionKind::Dipole { radial: 1.0 },
         valence_shell: ValenceShell::Complete,
     };
-    let mut d = spin_orbit(2, 0.102);
+    let mut d = spin_orbit(2, 0.102)?;
     for (a, gap) in [1.832, 1.77, 1.77, 0.0, 1.58].into_iter().enumerate() {
         for i in [2 * a, 2 * a + 1] {
             d.add_to(i, i, Complex::from(-gap));
@@ -88,7 +88,7 @@ fn copper() -> Result<Solved> {
     }
     let h_initial = Expr::from_one_body(&space, &transition.valence, &d)?;
     let h_hole = h_initial.clone()
-        + Expr::from_one_body(&space, &transition.core, &spin_orbit(1, 2.41 / 1.5))?;
+        + Expr::from_one_body(&space, &transition.core, &spin_orbit(1, 2.41 / 1.5)?)?;
     let (initial, holes) = spectroscopy_sectors(
         &space,
         &h_initial,
@@ -109,7 +109,7 @@ fn copper() -> Result<Solved> {
 
 // Local 3d magnetic dipole L + 2S in units of the Bohr magneton.
 fn moments() -> [DenseMat; 3] {
-    let (_, plus, _) = angular_momentum(2);
+    let plus = angular_momentum(2).plus;
     let mut raising = with_spin(&plus);
     for a in 0..5 {
         raising.add_to(2 * a, 2 * a + 1, Complex::from(2.0));

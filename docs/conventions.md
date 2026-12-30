@@ -30,7 +30,7 @@ numbers of the tests were checked.
   list of states of the space (a constrained space), sorted ascending;
   the empty list, a state twice and a state outside the bit layout are
   refused with `Error::InvalidInput`.
-* `assembly::leaking(space, sector, ops)` counts the pairs of a state of
+* `assembly::leaks(space, sector, ops)` counts the pairs of a state of
   the `sector` and a target state outside of it that the sum of the `ops`
   maps onto each other at time zero: the applications of all the terms
   are summed per state and target state, the rounding carried along as
@@ -46,7 +46,7 @@ numbers of the tests were checked.
   anything is computed, with `Error::InvalidInput` and the message
   `<entry>: the block <b> holds no state`, `b` the position of the
   block in the list; the transition table, the action on a block and
-  `assembly::leaking` refuse a sector without a state the same way, and
+  `assembly::leaks` refuse a sector without a state the same way, and
   `build_blocks` returns no such block. A list without any block
   keeps the behaviour its entry point documents.
 
@@ -529,14 +529,15 @@ compared them with the outputs of `EDRIXS 0.4.0`.
   the expansion of a product of two harmonics and by the Slater tensors
   of `EDRIXS`, which carry the complex coefficients and the change of
   basis.
-* `angular_momentum(l)` returns `(L_z, L_+, L_-)` of the orbitals
-  alone, in the real basis; the three operators obey
-  `[L_z, L_+-] = +- L_+-` and `L^2 = l (l + 1)`.
+* `angular_momentum(l)` returns an `AngularMomentum { z, plus, minus }`,
+  `L_z`, `L_+` and `L_-` of the orbitals alone, in the real basis; the
+  three operators obey `[L_z, L_+-] = +- L_+-` and `L^2 = l (l + 1)`.
 * `spin_orbit(l, zeta)` is `zeta [L_z S_z + (L_+ S_- + L_- S_+) / 2]`
   in the spin orbitals `2 a + s`: the levels are `-(l + 1) zeta / 2`
   (`j = l - 1 / 2`, `2l`-fold) and `l zeta / 2` (`j = l + 1 / 2`,
   `2l + 2`-fold); it is `atom_hsoc(case, soc)` of `EDRIXS` for the
-  `p`, `d` and `f` shells. Its projection onto `zx`, `zy`, `xy` is
+  `p`, `d` and `f` shells, and refuses a `zeta` that is not finite.
+  Its projection onto `zx`, `zy`, `xy` is
   `atom_hsoc('t2g', zeta)` of `EDRIXS` (the sign of the effective
   angular momentum is theirs).
 * `crystal_field` returns the field of a `d` shell in the basis above,
@@ -550,8 +551,9 @@ compared them with the outputs of `EDRIXS 0.4.0`.
   `E(x^2 - y^2) - E(3z^2 - r^2) = 4 Ds + 5 Dt`. The square planar field
   is the tetragonal one at `Dt = 2 10Dq / 35`.
 * The trigonal field `(Dq, Dsigma, Dtau)` is the one of Sugano, Tanabe
-  and Kamimura, with the threefold axis along `[111]` of the cubic axes
-  and the mirror plane through `x`: the diagonal of `t_2g` is
+  and Kamimura (`CrystalField::Trigonal { ten_dq, dsigma, dtau }`, its
+  `ten_dq` being `10 Dq`), with the threefold axis along `[111]` of the
+  cubic axes and the mirror plane through `x`: the diagonal of `t_2g` is
   `- 14 Dtau / 9` with `- Dsigma - 20 Dtau / 9` between its orbitals,
   `e_g` sits at `7 Dtau / 3`, and `(3 Dsigma - 5 Dtau)` couples the `e`
   orbitals that descend from `t_2g` to those that descend from `e_g`:
@@ -574,7 +576,7 @@ compared them with the outputs of `EDRIXS 0.4.0`.
   `t_2g` block is `cf_trigonal_t2g(-Dsigma)` of `EDRIXS`.
 * `CoulombTensor` holds the unsymmetrized matrix elements
   `U_{ijkl} = <ij| V |kl>` of `order` spin orbitals, read by `order()`
-  and `elements()` and built by `new`, `from_slater` or `kanamori`,
+  and `elements()` and built by `new`, `from_slater` or `from_kanamori`,
   which hold the `order^4` elements finite; real and with the
   symmetries `U_{ijkl} = U_{jilk} = U_{klij} = U_{lkji}`; the
   interaction is `Expr::from_coulomb`, `1 / 2 sum U_{ijkl} c_i^dag c_j^dag c_l
@@ -597,7 +599,7 @@ compared them with the outputs of `EDRIXS 0.4.0`.
   the factor `1 / 2` and the last two indices swapped: in the same basis
   `U_{ijkl} = 2 umat[i, j, l, k]`, in the real basis after the change of
   basis on each of the four indices. The Kanamori tensor of `EDRIXS`,
-  `get_umat_kanamori(norb, U, J)`, is `CoulombTensor::kanamori(norb / 2,
+  `get_umat_kanamori(norb, U, J)`, is `CoulombTensor::from_kanamori(norb / 2,
   U, U - 2 J, J)`; it fills the ordered index pairs only, so the two are
   compared through their two-electron Hamiltonians. The two-electron
   states of `EDRIXS` are the occupation lists of its spin orbitals with
@@ -605,8 +607,8 @@ compared them with the outputs of `EDRIXS 0.4.0`.
 
 ## Atomic data
 
-`atom_data(element, key)`, `edge_data`, `edge_data_all`, `atomic_elements`
-and `atom_keys` (`src/atomic/data.rs`) read the atomic data of EDRIXS
+`configuration_of(element, key)`, `edge`, `edge_lines`, `atomic_elements`
+and `configurations` (`src/atomic/data.rs`) read the atomic data of EDRIXS
 built into the crate: the table of `src/atomic/table.txt`, embedded as
 `TEXT` by `src/atomic/table.rs`, parsed at the first call and kept, 62
 elements, 11,876 configurations and 1,411 edges. The
@@ -619,7 +621,7 @@ GPL-3.0-or-later as RustED is. The header of `src/atomic/table.rs`
 tells the source, the license, the format of the table and the check.
 
  * A configuration key names one to three shells, `3d8`, `3d9_2p5` or
-   `3d0_4p1_2p5`, a shell being written `n l^N`. `ElementShells`
+   `3d0_4p1_2p5`, a shell being written `n l^N`. `Configuration`
     (`src/atomic/configuration.rs`) gives the `l` of the shells in
    `orbitals` and their electrons in
    `occupations`, the flat list of the Slater integrals in `slater` as
@@ -648,7 +650,7 @@ tells the source, the license, the format of the table and the check.
    l_b`, as many of either. The file holds a prefix, which the zeros
    EDRIXS pads on the right complete: `Ni 3d8_2p5` has seven numbers
    of the nine, `F_22 = [0, 0]` being the rest.
- * `ElementShells::slater()` cuts the list into the `SlaterShells` of "Atomic
+ * `Configuration::slater()` cuts the list into the `SlaterShells` of "Atomic
    shells" by the rule above; a list longer than the full one, or a
    number of shells out of one to three, gives `Error::InvalidInput`.
    `coulomb(scale)` multiplies the `F^k` of `k >= 2` and every `G^k` by
@@ -658,7 +660,7 @@ tells the source, the license, the format of the table and the check.
    neither a scale nor a default of `U`.
  * An element, a configuration or an edge the table does not hold gives
    `Error::InvalidInput`. `atomic_elements()` gives the symbols in the order
-   of the alphabet and `atom_keys(element)` the configurations of an
+   of the alphabet and `configurations(element)` the configurations of an
    element, the edges apart. A malformed embedded table, which the
    tests of the module rule out, panics with the line, the element and
    the key.
@@ -692,10 +694,10 @@ of `real_order` and the spin `s` the projection `s2 / 2 - s`. A state
 is `sum T[row][column] |spin orbital>`: `T^dag H T` carries `H` from
 the spin orbitals to the `jj` basis. The coefficients are those of
 `clebsch_gordan` in the complex harmonics, the orbital rows changed
-to the real ones by the unitary change `real_basis_transform(l)` of
-`src/atomic/harmonics.rs`, the
-matrix `t` of `Y_{l,m} = sum_mu t[mu][a] Y_l^mu` that `to_real`
-applies. For the `f` shell and the spin 1/2 `T^dag spin_orbit T` is
+to the real ones by the unitary change `real_basis(l)` of
+`src/atomic/harmonics.rs`, the matrix `t` of `Y_{l,m} = sum_mu t[mu][a]
+Y_l^mu` that `to_real` applies. For the `f` shell and the spin 1/2
+`T^dag spin_orbit T` is
 the diagonal of `l / 2` for the eight states of `j = 7 / 2` and
 `-(l + 1) / 2` for the six of `j = 5 / 2`; the phases of the states
 follow the Clebsch-Gordan coefficients.
@@ -716,7 +718,7 @@ a `k` that is not a positive even number at most `2 l`, a `q` outside
 `0 ..= k`, a `B^k_q` that is not finite and an imaginary `B^k_0`. The
 field of a `d` shell of `crystal_field` is untouched.
 
-`cubic_f_wybourne(b4, b6)` is the cubic field of an `f` shell, `B^4_0 = b4`,
+`Wybourne::cubic_f(b4, b6)` is the cubic field of an `f` shell, `B^4_0 = b4`,
 `B^4_4 = sqrt(5 / 14) b4`, `B^6_0 = b6` and `B^6_4 = - sqrt(7 / 2)
 b6`, its levels a triplet, a singlet and a triplet. For a `d` shell
 `B^4_4 = sqrt(5 / 14) B^4_0` is the cubic field of `10 Dq = B^4_0 /
@@ -761,7 +763,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   `space` are free in both kinds of sectors: a phonon coupled to the
   core hole is solved exactly on the truncated boson, its Hamiltonian
   being part of `h_hole`. `h_initial` must close on the sector without a
-  core hole and `h_hole` on the sectors with one (`assembly::leaking` is
+  core hole and `h_hole` on the sectors with one (`assembly::leaks` is
   zero), or the request is refused naming the Hamiltonian; the sectors
   with a core hole that `h_hole` couples
   are merged into one closed block. The absolute energy of the core
@@ -4080,6 +4082,35 @@ of the functions are unchanged.
 | `bath` | `fit_matrix` | `fit_matrix_matsubara` |
 | `ChainBath` | `weight` | `total_weight` |
 
+### Bath (2026-12-30)
+
+`src/bath/discretize.rs` is `measure.rs`: the grid, the relative weight
+of a datum, the imaginary-time kernel and the hybridization function of a
+positive measure on a grid, exported nowhere still. The scalar fit and
+the chain are two steps: `fit_matsubara` and `fit_imtime` are the private
+`measure_matsubara` and `measure_imtime` of `bath::chain`, the weights on
+the grid with the leftovers of the solver left out and the residual,
+followed by `chain_of_measure`, which `ChainBath::from_star` shares too.
+The matrix fit takes the measures of its channels directly and builds no
+chain per channel; `bath::matrix` no longer imports `ChainBath`. The
+public interface is unchanged and no compatibility alias is needed.
+
+What a bath must satisfy to be evaluated is checked where the bath is:
+`ChainBath::checked_residual(caller)` and
+`MatrixStarBath::checked_residual(caller, order)`, `pub(crate)`, carry
+the checks of `ImpurityBath::checked_residual`, which keeps the one
+chain per mode and the maximum; the messages are those of before,
+`impurity solver: ...`. The errors of `MatrixStarBath::from_star` name
+their caller once, the messages of its check no longer beginning with
+`MatrixStarBath: `. The Hermiticity of a weight is checked against the
+`HERMITICITY_TOLERANCE` of `dense`; the pole of `ChainBath::delta`
+(`POLE`), the smallest eigenvalue a weight may have below zero
+(`INDEFINITE`) and the eigenvalue under which a level connects no
+fermion (`KEPT`) are named constants of the values of before.
+`fit_matrix_matsubara` diagonalizes the Hermitian part of its spectral
+weight: its results move in the last bits only. The star and matrix
+test helpers of the module are private to their test modules.
+
 ### DMFT loop (2026-12-29)
 
 These replacements have no compatibility aliases. The steps, the
@@ -4143,6 +4174,31 @@ width of the X-ray lines varying with the energy, `LineWidth`, is in
    `check_broadening` under `xray`: "xray: the broadening must be
    finite and positive", "xray: the sigma of the broadening ..." and
    "xray: the gamma of the broadening ...".
+
+### Line shapes (2026-12-30)
+
+The two free functions of `src/lineshape/broadening.rs` are methods of
+`Broadening`, still `pub(crate)`: `broadening.profile(x)` evaluates the
+line shape and `broadening.check(caller)` refuses a width that is not
+finite and positive, the messages those of `check_broadening` before.
+Two methods take the place of the consumers taking the variants apart:
+`Broadening::lorentzian()` gives the half width for a Lorentzian and
+`None` otherwise, `Broadening::narrowest()` the half width of a
+Lorentzian, the standard deviation of a Gaussian and the smaller of the
+two of a Voigt profile. `xas_lanczos` certifies the bases at the
+narrowest width and takes the lines for the profiles other than the
+Lorentzian as before; `xas_transient`, the square-root terminator of the
+enumerated states and the tables of `LineWidth` require the Lorentzian
+through `lorentzian()`. The helper `eta` of `testing` makes the same
+request for a test; the copy in the tests of `dynamics::ftlm` is gone.
+The module exports `Broadening` alone. The public interface is
+unchanged.
+
+The caller of the absorption and emission spectra of a linear response
+is `linear_response`, the lower case of the entry functions; before it
+was `LinearResponse`, and the errors read "LinearResponse: the
+broadening must be finite and positive, got 0". The errors of
+`LinearResponse::retarded` keep their caller.
 
 ### Entanglement reductions (2026-12-30)
 
@@ -4626,6 +4682,35 @@ Krylov solvers do. `Diagonalized::rotated_diagonal` gave `Some` zeros for
 an empty transition table where `diagonal_of_rotated` gives `None`: its
 only caller filled the zeros either way.
 
+### Assembly (2026-12-30)
+
+These replacements have no compatibility aliases.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `assembly` | `assembly::leaking(space, sector, ops)` | `assembly::leaks(space, sector, ops)` |
+| `operators` | `assembly::to_dense(&table, rows, cols)` | `TransitionTable::to_dense(rows, cols)` |
+
+`leaks` names a count, as `len` does; the count is the same. `to_dense`
+is a method of its table, beside `to_csr`.
+
+Inside the crate `assembly::build` is `Action::on_sector_within`, the
+constructor of the action on a Fock sector: `build` was the only function
+`action.rs` and `builder.rs` called in each other. `rows_within` is in
+`rows.rs`, `count_columns` with `Counted` in `column.rs`, and
+`builder.rs` keeps the choice among the candidates alone. `Carried` is
+`Compensated` (`compensated.rs`), a compensated sum. `ColumnScan::leaks`
+gives the applications outside merged by target state, and
+`ColumnScan::leaking` whether any survives. `matrix.rs` is merged into
+`dense.rs`, the two directions between an expression and a dense block.
+`ScaledSquares`, the Frobenius norm of the values a streaming check
+meets, is in `dense/hermiticity.rs` with the Hermiticity criteria;
+`Images`, the images of the columns of a Fock block, is in `image.rs`;
+the diagonal of an operator compressed into a block is in `diagonal.rs`.
+`HamiltonianCache::at` refuses a block that was not built with
+`Error::InvalidInput`, no longer with the error of a memory limit.
+`BlockTransition::Leaves` holds `action`.
+
 ## Errors
 
 Caller errors are values of `rusted::error::Error`, never panics:
@@ -4633,3 +4718,57 @@ Caller errors are values of `rusted::error::Error`, never panics:
 `HermiticityViolation` and `NotConverged`. Assertions are reserved for
 internal invariants and for programming errors such as an index out of
 range.
+
+### Symmetry blocks (2026-12-30)
+
+The orbits of one translation and of two commuting ones are two topics
+and live in two files: `blocks/orbit.rs` holds `Orbit`, `OrbitBasis` and
+`OrbitTables`, `blocks/orbit2.rs` holds `Orbit2D`, `OrbitBasis2D` and
+`OrbitTables2D`; the type names and the `crate::blocks::` paths do not
+change. The one function they share, `positions`, stays in `orbit.rs`.
+
+`Transform::of` is removed. The borrowed transform of a block is read
+through two layers of `BlockBasis`: `transform()` matches the block to
+its `Transform` and checks nothing, `view()` adds the refusal of a block
+without a state and the lookup tables against the default budget. The
+entries that charge the lookup tables against a budget of their own,
+`Action::on_block_within` first of all, read `transform()`.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `blocks` | `blocks/orbit.rs` with the orbits of two translations | `blocks/orbit2.rs` |
+| `blocks` | `Transform::of(basis)` | `BlockBasis::transform()` |
+
+### Atomic (2026-12-30)
+
+The record of the atomic data takes the name of its file, the two
+`Result`s that could not fail are gone, and `spin_orbit` refuses a
+`zeta` that is not finite as `crystal_field` refuses its parameters. The
+replacements have no compatibility aliases.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `atomic` | `ElementShells` | `Configuration` of `configuration.rs` |
+| `atomic` | `atom_data(element, key)` | `configuration_of(element, key)` |
+| `atomic` | `atom_keys(element)` | `configurations(element)` |
+| `atomic` | `edge_data(element, edge)` | `edge(element, edge)` |
+| `atomic` | `edge_data_all(element, edge)` | `edge_lines(element, edge)` |
+| `atomic` | `CoulombTensor::kanamori(norb, u, up, j)` | `CoulombTensor::from_kanamori(norb, u, u_prime, j)` |
+| `atomic` | `cubic_f_wybourne(b4, b6)` | `Wybourne::cubic_f(b4, b6)` |
+| `atomic` | `angular_momentum(l) -> (L_z, L_+, L_-)` | `angular_momentum(l) -> AngularMomentum { z, plus, minus }` |
+| `atomic` | `CrystalField::Trigonal { dq, dsigma, dtau }` | `CrystalField::Trigonal { ten_dq, dsigma, dtau }`, `ten_dq` being `10 Dq` |
+| `atomic` | `real_transform(l, m, mu)`, `real_basis_transform(l)` | `real_coefficient(l, m, mu)`, `real_basis(l)`, both private |
+| `atomic` | `between(a, b)`, `layout(l)` of `configuration.rs` | `pair_integrals(a, b)`, `slater_layout(l)` of `slater.rs`, both private |
+
+ * `clebsch_gordan` returns `f64` and `jj_basis` a `DenseMat`: neither can
+   fail, and their `Result` was documented "Never".
+ * `spin_orbit(l, zeta) -> Result<DenseMat, Error>` reports
+   `spin_orbit: zeta is not finite`; the messages of the record name
+   `Configuration::` instead of `ElementShells::`, and a number of shells
+   out of one to three is refused in one message, `{caller}: {n} shells,
+   one to three`.
+ * `CoulombTensor::from_slater` is `checked_pairs`, the refusals and the
+   table of the integrals between the shells, and a private `Kernel` of
+   the Gaunt blocks; the coefficients and the sums are built as before.
+ * The test of the refusals of `Expr::from_coulomb` lives in
+   `operators/coulomb.rs`, which had no tests.

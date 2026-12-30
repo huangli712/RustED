@@ -228,13 +228,13 @@ fn assemble(
         &dp,
     )?;
 
-    let soc = spin_orbit(2, p.zeta_d);
+    let soc = spin_orbit(2, p.zeta_d)?;
     let soc_first = Expr::from_one_body(space, &d, &adapted::turned(&soc, &turn_d))?;
     let soc_second = Expr::from_one_body(space, &second, &adapted::turned(&soc, &turn_d))?;
     let soc_core = Expr::from_one_body(
         space,
         &core,
-        &adapted::turned(&spin_orbit(1, p.zeta_p), &turn_p),
+        &adapted::turned(&spin_orbit(1, p.zeta_p)?, &turn_p),
     )?;
     let cubic = with_spin(&crystal_field(CrystalField::Cubic { ten_dq: p.ten_dq })?);
     let cubic = adapted::turned(&cubic, &turn_d);
