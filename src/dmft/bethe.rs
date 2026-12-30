@@ -100,7 +100,7 @@ pub fn bethe_dmft(
         };
         let solved = solver.solve(&trial)?;
         let bath_residual = solved.validate(&trial)?;
-        let candidate_delta = candidate_delta(&solved.g_iw, t);
+        let candidate_delta = weiss_candidate(&solved.g_iw, t);
         check_matrices("bethe_dmft: candidate Delta", &candidate_delta, n, order)?;
         if fixed {
             delta = solved.bath.matsubara(&trial)?;
@@ -140,7 +140,7 @@ pub fn bethe_dmft(
 }
 
 /// The Weiss field `t^2 G`, the candidate of the step.
-fn candidate_delta(g: &[DenseMat], t: f64) -> Vec<DenseMat> {
+fn weiss_candidate(g: &[DenseMat], t: f64) -> Vec<DenseMat> {
     g.iter()
         .map(|matrix| matrix.scaled(Complex::from(t * t)))
         .collect()
