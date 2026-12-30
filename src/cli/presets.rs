@@ -123,8 +123,7 @@ fn one_body(space: &Space, modes: &[FactorId], h: &DenseMat) -> Result<Expr, Str
 /// # Errors
 /// Never: the coefficient is one no selection rule forbids.
 fn radial(lc: usize, lv: usize) -> Result<f64, String> {
-    let clebsch = clebsch_gordan(2 * lc as i64, 0, 2, 0, 2 * lv as i64, 0)
-        .map_err(|error| error.to_string())?;
+    let clebsch = clebsch_gordan(2 * lc as i64, 0, 2, 0, 2 * lv as i64, 0);
     Ok(1.0 / ((2.0 * lc as f64 + 1.0) / (2.0 * lv as f64 + 1.0)).sqrt() / clebsch)
 }
 
@@ -161,7 +160,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
             .map_err(message)?
                 + levels(0.5, &valence)
                 + levels(-16.0, &core)
-                + one_body(&space, &core, &spin_orbit(1, 0.5))?;
+                + one_body(&space, &core, &spin_orbit(1, 0.5).map_err(message)?)?;
             let transition = Transition {
                 core: core.clone(),
                 valence: valence.clone(),
@@ -209,8 +208,8 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
             )
             .map_err(message)?
                 + levels(-7.0, &core)
-                + one_body(&space, &valence, &spin_orbit(2, 0.08))?
-                + one_body(&space, &core, &spin_orbit(1, 0.6))?
+                + one_body(&space, &valence, &spin_orbit(2, 0.08).map_err(message)?)?
+                + one_body(&space, &core, &spin_orbit(1, 0.6).map_err(message)?)?
                 + one_body(&space, &valence, &field)?
                 + zeeman(0.02, &valence);
             let transition = Transition {
@@ -279,8 +278,8 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
             .map_err(message)?
                 + levels(2.5, &p)
                 + levels(-7.0, &core)
-                + one_body(&space, &d, &spin_orbit(2, 0.08))?
-                + one_body(&space, &p, &spin_orbit(1, 0.1))?
+                + one_body(&space, &d, &spin_orbit(2, 0.08).map_err(message)?)?
+                + one_body(&space, &p, &spin_orbit(1, 0.1).map_err(message)?)?
                 + one_body(&space, &d, &field)?;
             let transition = Transition {
                 core: core.clone(),

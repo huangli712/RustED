@@ -33,7 +33,9 @@ use rusted::impurity::{
 };
 use rusted::operators::{Elem, Expr};
 
+use crate::cli::errors::message;
 use crate::cli::{key, parse, usage};
+
 use rusted::dmft::{bethe_delta, bethe_dmft};
 
 /// The keys of the program.
@@ -156,7 +158,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             spin: Spin::Down,
         },
     ])
-    .map_err(|error| error.to_string())?;
+    .map_err(message)?;
     let ids = [FactorId::new(0), FactorId::new(1)];
     // the non-interacting Weiss field of the Bethe lattice
     let delta: Vec<DenseMat> = (0..n)
@@ -195,7 +197,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         mixing,
         memory,
     };
-    let history = bethe_dmft(&input, t, solver, &opts).map_err(|error| error.to_string())?;
+    let history = bethe_dmft(&input, t, solver, &opts).map_err(message)?;
     println!(
         "# rusted dmft: u {u} t {t} beta {beta} n {n} levels {levels} max-iter {max_iter} tolerance {tolerance} mixing {mixing} memory {memory}"
     );

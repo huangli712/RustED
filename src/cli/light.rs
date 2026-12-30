@@ -11,6 +11,7 @@ use rusted::diagonalization::Diagonalized;
 use rusted::thermal::ThermalState;
 use rusted::xray::{IncidentLight, RixsOpts, ScatteringGeometry, XasOpts};
 
+use crate::cli::errors::message;
 use rusted::xray::{incoming_operators, outgoing_operators, rixs, xas};
 
 /// The direction of the incident photon.
@@ -54,11 +55,11 @@ pub(super) fn absorption(
     } else {
         Some(K_IN)
     };
-    let operators = incoming_operators(&preset.space, &preset.transition, light, direction)
-        .map_err(|error| error.to_string())?;
+    let operators =
+        incoming_operators(&preset.space, &preset.transition, light, direction).map_err(message)?;
     let mut intensity = vec![0.0f64; opts.omega.len()];
     for d in &operators {
-        let found = xas(initial, hole, d, opts).map_err(|error| error.to_string())?;
+        let found = xas(initial, hole, d, opts).map_err(message)?;
         for (sum, value) in intensity.iter_mut().zip(&found.intensity) {
             *sum += value / operators.len() as f64;
         }
@@ -84,15 +85,14 @@ pub(super) fn scattering(
     } else {
         Some(K_IN)
     };
-    let incoming = incoming_operators(&preset.space, &preset.transition, light, direction)
-        .map_err(|error| error.to_string())?;
-    let outgoing = outgoing_operators(&preset.space, &preset.transition, light, geometry)
-        .map_err(|error| error.to_string())?;
+    let incoming =
+        incoming_operators(&preset.space, &preset.transition, light, direction).map_err(message)?;
+    let outgoing =
+        outgoing_operators(&preset.space, &preset.transition, light, geometry).map_err(message)?;
     let mut intensity = vec![vec![0.0f64; opts.loss.len()]; opts.omega_in.len()];
     for d_in in &incoming {
         for d_out in &outgoing {
-            let found =
-                rixs(initial, hole, d_in, d_out, opts).map_err(|error| error.to_string())?;
+            let found = rixs(initial, hole, d_in, d_out, opts).map_err(message)?;
             for (sum, row) in intensity.iter_mut().zip(&found.intensity) {
                 for (total, value) in sum.iter_mut().zip(row) {
                     *total += value / incoming.len() as f64;
