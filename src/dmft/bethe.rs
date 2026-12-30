@@ -174,12 +174,13 @@ mod tests {
     use crate::impurity::{LowEnergyReport, LowEnergySolver};
     use crate::operators::{Elem, Expr};
 
-    use crate::impurity::dyson;
     use crate::operators::constant;
 
     use crate::testing::{modes, none};
 
     /// The solver of one mode without interaction and without bath:
+    /// `G = 1 / (i omega + mu - Delta)` on the hybridization of the input,
+    /// so that the self-energy vanishes.
     /// `G = (i omega + mu - Delta)^{-1}`, whatever the bath.
     struct NonInteracting;
 
@@ -195,10 +196,11 @@ mod tests {
                     matrix
                 })
                 .collect();
-            let sigma = dyson(input, input.delta_iw, &g)?;
+            // without interaction the self-energy is zero
+            let zero = vec![DenseMat::zeros(1); g.len()];
             Ok(ImpurityOutput {
                 g_iw: g,
-                sigma_iw: sigma,
+                sigma_iw: zero,
                 occupations: vec![0.5],
                 bath: ImpurityBath::Chains(vec![None]),
                 low_energy_report: None,
