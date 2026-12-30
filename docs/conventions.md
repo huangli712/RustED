@@ -610,14 +610,14 @@ compared them with the outputs of `EDRIXS 0.4.0`.
 `configuration_of(element, key)`, `edge`, `edge_lines`, `atomic_elements`
 and `configurations` (`src/atomic/data.rs`) read the atomic data of EDRIXS
 built into the crate: the table of `src/atomic/table.txt`, embedded as
-`TEXT` by `src/atomic/table.rs`, parsed at the first call and kept, 62
+`TEXT` by `src/atomic/text.rs`, parsed at the first call and kept, 62
 elements, 11,876 configurations and 1,411 edges. The
 numbers are those
 of the Cowan code (`rcn31`), relativistic Hartree-Fock values of the
 free ions in eV, as EDRIXS 0.4.0 holds them in
 `edrixs/atom_data/<Symbol>.json`
 (https://github.com/anx_vm/edrixs), a free software under
-GPL-3.0-or-later as RustED is. The header of `src/atomic/table.rs`
+GPL-3.0-or-later as RustED is. The header of `src/atomic/text.rs`
 tells the source, the license, the format of the table and the check.
 
  * A configuration key names one to three shells, `3d8`, `3d9_2p5` or
@@ -1710,7 +1710,7 @@ where the two forms of the divisor agree.
 ## Combinations of symmetry methods
 
 `SymmetryMethod` (`src/symmetry/methods.rs`) names a way of cutting the
-Hilbert space into blocks, `build_blocks` (`src/symmetry/build.rs`)
+Hilbert space into blocks, `build_blocks` (`src/symmetry/blocks.rs`)
 the pipeline, `SymmetrySpec` what the methods need on top of the
 Hamiltonian. The pipeline has three stages:
 
@@ -4883,3 +4883,39 @@ they hold unchanged. No path outside `thermal` named them.
 | `thermal` | `ftlm/ftlm.rs` | `ftlm/trace.rs`, the thermal trace by `ftlm` |
 | `thermal` | `ltlm/ltlm.rs` | `ltlm/correction.rs`, the low-temperature correction by `ltlm` |
 | `thermal` | `tpq/tpq.rs` | `tpq/canonical.rs`, the canonical ensemble by `canonical_tpq` |
+
+### File names (2026-12-31)
+
+Every file is named by its subject. The files whose name said
+something else than what they hold are renamed; the four files that held
+one function or one type for a single consumer are merged into the file
+of that consumer. The items and the `crate::` paths of the public
+interface do not change; the paths of the private modules do.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `impurity` | `spectrum.rs` | `full.rs`, the `FullSpectrumSolver` |
+| `thermal` | `ftlm/plan.rs` | `ftlm/call.rs`, the inputs and the validation of an `ftlm` call |
+| `realtime` | `correlator.rs` | `options.rs`, `TwoTimeOpts`, `TwoTimePair` and `TwoTimeStart` |
+| `blocks` | `orbit2.rs` | `orbit2d.rs`, `Orbit2D`, `OrbitBasis2D` and `OrbitTables2D` |
+| `blocks` | `block.rs` | `basis.rs`, `BlockBasis` and its checks |
+| `spectral` | `links.rs` | `targets.rs`, the `Links` of `Targets`; `diagonalization/links.rs` keeps its name |
+| `symmetry` | `build.rs` | `blocks.rs`, `build_blocks` |
+| `thermal` | `ftlm/contribute.rs` | `ftlm/contribution.rs`, the `Contribution` of a start vector |
+| `operators` | `normalize.rs` | `canonical.rs`, the canonical order |
+| `symmetry` | `resolve.rs` | `resolution.rs`, the resolution inside the cut blocks |
+| `assembly` | `memory.rs` | `bounds.rs`, the `StorageBounds` and the bytes of a preparation |
+| `thermal` | `ltlm/types.rs`, `tpq/types.rs` | `ltlm/options.rs`, `tpq/options.rs`, as `ftlm/options.rs` |
+| `thermal` | `initial.rs` | `ensemble.rs`, the `InitialEnsemble` |
+| `atomic` | `table.rs` | `text.rs`, the `TEXT` of `table.txt` |
+| `xray` | `angular.rs` | `multipole.rs`, the multipole operators; `atomic/angular.rs` keeps its name |
+| `symmetry` | `reduced.rs` | `ladder.rs`, the blocks of the ladder operators of the fermion pairs |
+
+ * `realtime/spectrum.rs`, the `FloquetSpectrum`, `spectrum`, `folded`
+   and `floquet_error`, is in `realtime/floquet.rs`.
+ * `realtime/projected.rs`, the `read` of the projected operators, is in
+   `realtime/preparation.rs`, its only consumer.
+ * `impurity/spectral.rs`, the `spectral` matrix of a retarded Green's
+   function, is in `impurity/output.rs`, its only consumer.
+ * `impurity/dispatch.rs`, `SolverMode` and `solve_impurity`, is in
+   `impurity/solver.rs` with the `ImpuritySolver` protocol.
