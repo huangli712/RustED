@@ -34,3 +34,23 @@ pub(crate) fn admit_samples(
     let capacity = held.admit(kept, peak, limits)?;
     Ok(concurrency(peak, budget).min(capacity))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::mem::size_of;
+
+    use fir::complex::Complex;
+
+    use super::concurrency;
+
+    /// Every thread without a limit on the budget, one start vector when
+    /// the budget holds one, and never more than the budget holds.
+    #[test]
+    fn the_concurrency_is_bounded_by_the_threads_and_the_budget() {
+        let threads = concurrency(1, usize::MAX);
+        let basis = 20 * size_of::<Complex>();
+        assert_eq!(concurrency(basis, basis), 1);
+        assert_eq!(concurrency(basis, 10 * basis), threads.min(10));
+        assert_eq!(concurrency(basis, usize::MAX), threads);
+    }
+}

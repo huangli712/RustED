@@ -258,10 +258,14 @@ fn part_within(
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::slice::from_ref;
 
     use fir::complex::Complex;
     use fir::parallel::Shard;
+
+    #[cfg(feature = "parallel")]
+    use fir::parallel::available_threads;
 
     use crate::assembly::Action;
     use crate::blocks::BlockBasis;
@@ -279,7 +283,6 @@ mod tests {
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
-    use crate::sampling::concurrency;
     use crate::symmetry::build_blocks;
     use crate::testing::{
         action_within, fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation,
@@ -289,6 +292,15 @@ mod tests {
     use crate::thermal::ftlm::merge::{ftlm_merge, gather};
     use crate::thermal::ftlm::tail::tail_as;
     use crate::thermal::storage::sample_peak;
+
+    /// The threads the samples run on: every thread with the feature
+    /// `parallel`, one without it, as `admit_samples` admits them.
+    fn threads() -> usize {
+        #[cfg(feature = "parallel")]
+        return available_threads();
+        #[cfg(not(feature = "parallel"))]
+        1
+    }
 
     /// Through the entries the rows path and the transition table give
     /// the same sums and the same tail: the unit vectors of the sectors of
@@ -420,10 +432,10 @@ mod tests {
             true,
         )
         .expect("stored");
-        assert_eq!(
-            dispatched(),
-            vec![(BasisStorage::Basis, concurrency(basis, DENSE_BUDGET))]
-        );
+        // the default budget holds samples of the whole basis for every
+        // thread: all the threads at a time
+        assert!(DENSE_BUDGET / basis >= threads());
+        assert_eq!(dispatched(), vec![(BasisStorage::Basis, threads())]);
         forget();
         let found =
             ftlm_as(&h, &space, &blocks, &betas, &observables, &opts(free), true).expect("free");
@@ -510,12 +522,11 @@ mod tests {
         forget();
         let found = ftlm_as(&h, &space, &blocks, &betas, &observables, &opts, false).expect("rows");
         // through `over`: as many start vectors at a time as the budget
-        // holds samples of the peak of one
+        // holds samples of the peak of one, every thread with the default
+        // budget
         let peak = sample_peak(&rows, 40, BasisStorage::Basis, 3, 2).expect("peak");
-        assert_eq!(
-            dispatched(),
-            vec![(BasisStorage::Basis, concurrency(peak, DENSE_BUDGET))]
-        );
+        assert!(DENSE_BUDGET / peak >= threads());
+        assert_eq!(dispatched(), vec![(BasisStorage::Basis, threads())]);
         for (x, y) in table.iter().zip(&found) {
             within_relative(x.partition.mean, y.partition.mean, "Z");
             within_relative(x.energy.mean, y.energy.mean, "E");

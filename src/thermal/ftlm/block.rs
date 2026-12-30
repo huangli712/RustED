@@ -188,7 +188,7 @@ mod tests {
     use crate::thermal::storage::BasisStorage;
 
     use crate::dense::eigh;
-    use crate::sampling::random_unit;
+    use crate::sampling::uniform_or_basis_start;
     use crate::symmetry::build_blocks;
     use crate::testing::{
         close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
@@ -276,7 +276,7 @@ mod tests {
                 let second = function(&dense, |e| e * e * boltzmann(e));
                 let observable = op.assemble(&space, sector, sector, 0.0).expect("assemble");
                 for i in 0..opts.samples {
-                    let r = random_unit(dim, opts.seed, k, i);
+                    let r = uniform_or_basis_start(StartKind::Random, dim, opts.seed, k, i);
                     let gain = dim as f64 / opts.samples as f64;
                     z += gain * between(&exponential, &r, &r).re;
                     a += gain * between(&first, &r, &r).re;

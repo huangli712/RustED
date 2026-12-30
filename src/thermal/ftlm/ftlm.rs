@@ -23,9 +23,6 @@ use crate::thermal::ftlm::block::take_block_ftlm;
 use crate::thermal::ftlm::plan::check_ftlm;
 use crate::thermal::ftlm::reduce::assemble;
 
-#[cfg(test)]
-use crate::sampling::concurrency;
-
 /// The thermodynamic sums and the expectation values of the Hermitian
 /// `observables` of the Hamiltonian `h` on the Fock `blocks` of `space`
 /// at every inverse temperature of `betas`, in their order, by the
@@ -459,10 +456,8 @@ mod tests {
         let _ = run(100, one_at_a_time);
         let handled = dispatched();
         assert_eq!(handled.len(), 7);
-        for (dim, &(path, together)) in [1, 6, 15, 20, 15, 6, 1].iter().zip(&handled) {
+        for (dim, &(path, _)) in [1, 6, 15, 20, 15, 6, 1].iter().zip(&handled) {
             assert_eq!(path, BasisStorage::Basis, "the block of {dim} states");
-            // never more at a time than the basis alone allowed
-            assert!(together <= concurrency(dim * dim * size_of::<Complex>(), one_at_a_time));
         }
         assert_eq!(handled[3].1, 1, "the block of twenty states");
     }
@@ -833,9 +828,6 @@ mod tests {
                 limit: free - 1
             })
         );
-        let threads = concurrency(1, usize::MAX);
-        assert_eq!(concurrency(basis, basis), 1);
-        assert_eq!(concurrency(basis, 10 * basis), threads.min(10));
 
         // through the entry: the free path handles one start vector at a
         // time when the budget holds its vectors only

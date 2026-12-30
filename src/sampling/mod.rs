@@ -25,8 +25,3 @@ pub(crate) use shards::{distinct, splice};
 pub(crate) use starts::{
     gaussian_or_basis_start, gaussian_start, start_count, uniform_or_basis_start,
 };
-
-#[cfg(test)]
-pub(crate) use admission::concurrency;
-#[cfg(test)]
-pub(crate) use starts::random_unit;
