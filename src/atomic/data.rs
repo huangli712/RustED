@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use crate::atomic::configuration::Configuration;
 use crate::error::Error;
 
-use crate::atomic::table::TEXT;
+use crate::atomic::text::TEXT;
 
 use crate::atomic::configuration::shells_of;
 use crate::atomic::slater::slater_layout;

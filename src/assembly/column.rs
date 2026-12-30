@@ -7,15 +7,15 @@
 
 use fir::complex::Complex;
 
+use crate::assembly::bounds::PreparationBytes;
 use crate::assembly::compile::CompiledTerm;
-use crate::assembly::memory::PreparationBytes;
 use crate::assembly::merge::Outside;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::{Entry, Expr};
 
+use crate::assembly::bounds::{capacity_exceeded, preparation_bytes};
 use crate::assembly::compile::{chain, compile};
-use crate::assembly::memory::{capacity_exceeded, preparation_bytes};
 use crate::assembly::merge::{merge_entries, merge_outside};
 use crate::budget::ensure;
 

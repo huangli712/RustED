@@ -23,8 +23,8 @@ use crate::operators::Expr;
 
 use crate::dense::HERMITICITY_TOLERANCE;
 
+use crate::assembly::bounds::capacity_exceeded;
 use crate::assembly::compile::chain;
-use crate::assembly::memory::capacity_exceeded;
 use crate::budget::ensure;
 use crate::dense::hermiticity;
 

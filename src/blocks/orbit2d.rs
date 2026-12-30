@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/blocks/orbit2.rs
+// File    : src/blocks/orbit2d.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the orbits of the states of a Fock sector under two commuting
 //           translations, and the basis of the momentum block they form

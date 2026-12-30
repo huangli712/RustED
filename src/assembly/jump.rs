@@ -20,10 +20,10 @@ use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::Expr;
 
-use crate::assembly::memory::{ENTRY_BYTES, PAIR_BYTES};
+use crate::assembly::bounds::{ENTRY_BYTES, PAIR_BYTES};
 
+use crate::assembly::bounds::{csr_bounds, preparation_bytes};
 use crate::assembly::compile::compile;
-use crate::assembly::memory::{csr_bounds, preparation_bytes};
 use crate::blocks::check_sector;
 use crate::budget::{ensure, uncountable};
 

@@ -7,6 +7,7 @@
 
 mod action;
 mod apply;
+mod bounds;
 mod builder;
 mod column;
 mod compensated;
@@ -17,7 +18,6 @@ mod hamiltonian;
 mod hermiticity;
 mod image;
 mod jump;
-mod memory;
 mod merge;
 mod rows;
 mod transitions;

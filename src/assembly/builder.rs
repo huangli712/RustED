@@ -10,8 +10,8 @@ use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::{Expr, TransitionTable};
 
+use crate::assembly::bounds::{StorageBounds, bounds_before_scan, bounds_from_counts, csr_bounds};
 use crate::assembly::column::{CountedTerms, count_columns};
-use crate::assembly::memory::{StorageBounds, bounds_before_scan, bounds_from_counts, csr_bounds};
 
 /// A scan is needed only when neither a cache hit nor the conservative
 /// bounds decide the representation. Retain its terms and counts for the
@@ -109,8 +109,8 @@ mod tests {
 
     use crate::budget::DENSE_BUDGET;
 
+    use crate::assembly::bounds::{compiled_bytes, workspace_bytes};
     use crate::assembly::compile::compile;
-    use crate::assembly::memory::{compiled_bytes, workspace_bytes};
     use crate::models::hubbard_chain;
 
     use crate::testing::{

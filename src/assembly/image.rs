@@ -17,8 +17,8 @@ use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::{Expr, TransitionTable};
 
+use crate::assembly::bounds::compiled_bytes;
 use crate::assembly::compile::{chain, compile};
-use crate::assembly::memory::compiled_bytes;
 use crate::budget::{ensure, uncountable};
 
 /// Maximum residual relative to one plus the largest image element.

@@ -12,16 +12,16 @@ use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of};
 
+use crate::assembly::bounds::{PreparationBytes, StorageBounds};
 use crate::assembly::column::CountedTerms;
 use crate::assembly::compensated::CompensatedSum;
 use crate::assembly::compile::{CompiledTerm, Step};
-use crate::assembly::memory::{PreparationBytes, StorageBounds};
 use crate::error::Error;
 use crate::hilbert::Sector;
 
+use crate::assembly::bounds::capacity_exceeded;
 use crate::assembly::compile::{adjoint_of, chain};
 use crate::assembly::hermiticity::check_by_streaming;
-use crate::assembly::memory::capacity_exceeded;
 use crate::budget::ensure;
 
 /// Rows of one task of the product: the rows are handed to the threads

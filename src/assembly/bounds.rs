@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/assembly/memory.rs
+// File    : src/assembly/bounds.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the bounds and the bytes of an operator's candidate paths and their
 //           workspaces

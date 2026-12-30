@@ -7,17 +7,17 @@
 //           involution
 //
 
-mod block;
+mod basis;
 mod decomposition;
 mod entries;
 mod layout;
 mod orbit;
-mod orbit2;
+mod orbit2d;
 mod parity;
 mod projection;
 mod transform;
 
-pub use block::BlockBasis;
+pub use basis::BlockBasis;
 pub use parity::Parity;
 pub use projection::Projection;
 
@@ -25,13 +25,13 @@ pub(crate) use decomposition::BlockDecomposition;
 pub(crate) use entries::BlockEntries;
 pub(crate) use layout::BlockLayout;
 pub(crate) use orbit::{Orbit, OrbitBasis, OrbitTables};
-pub(crate) use orbit2::{Orbit2D, OrbitBasis2D};
+pub(crate) use orbit2d::{Orbit2D, OrbitBasis2D};
 pub(crate) use parity::ParityBasis;
 pub(crate) use projection::ProjectionRepr;
 pub(crate) use transform::Transform;
 
 pub(crate) use transform::PARALLEL_ROWS;
 
-pub(crate) use block::{check_block, check_blocks, check_sector};
+pub(crate) use basis::{check_block, check_blocks, check_sector};
 pub(crate) use parity::{dense_of_columns, pairing_columns};
 pub(crate) use transform::orbit_coefficient;

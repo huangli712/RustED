@@ -11,8 +11,8 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
+use crate::assembly::bounds::StorageBounds;
 use crate::assembly::builder::Candidate;
-use crate::assembly::memory::StorageBounds;
 use crate::assembly::rows::FockRows;
 use crate::blocks::{BlockBasis, Transform};
 use crate::error::Error;

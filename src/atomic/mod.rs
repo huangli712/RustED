@@ -14,7 +14,7 @@ mod field;
 mod harmonics;
 mod shell;
 mod slater;
-mod table;
+mod text;
 mod wybourne;
 
 pub use configuration::Configuration;

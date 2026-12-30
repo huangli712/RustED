@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/blocks/block.rs
+// File    : src/blocks/basis.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the basis of a block: a Fock sector or its projection
 //
