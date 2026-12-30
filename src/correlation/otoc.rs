@@ -37,7 +37,7 @@ mod tests {
 
     use crate::dense::MatrixExt;
     use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
-    use crate::models::KanamoriParams;
+    use crate::models::Kanamori;
     use crate::operators::{Elem, Expr, Term};
     use crate::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
 
@@ -224,8 +224,7 @@ mod tests {
     /// The Kanamori atom against the dense definition.
     #[test]
     fn the_kanamori_atom_matches_the_dense_definition() {
-        let cluster =
-            kanamori_cluster(&KanamoriParams::uniform(3, 4.0, 3.0, 0.5)).expect("cluster");
+        let cluster = kanamori_cluster(&Kanamori::uniform(3, 4.0, 3.0, 0.5)).expect("cluster");
         let (space, h) = (&cluster.space, &cluster.hamiltonian);
         let (nt, dt, beta) = (16, 0.05, 3.0);
         let (w, v) = (flip(FactorId::new(0)), flip(FactorId::new(3)));

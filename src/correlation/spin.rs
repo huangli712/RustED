@@ -13,7 +13,7 @@ use crate::hilbert::FactorId;
 use crate::operators::{Elem, Expr};
 use crate::thermal::ThermalState;
 
-use crate::operators::{spin_of, spin_sz};
+use crate::operators::spin_sz;
 
 /// The correlations of two spin sites: `<S_i^z S_j^z>`,
 /// `<S_i^+ S_j^->` and `<S_i . S_j>`.
@@ -35,7 +35,10 @@ pub struct SpinCorrelation {
 /// Returns `Error::InvalidInput` for a site that is not a spin site,
 /// and the errors of the expectation value.
 pub fn spin_magnetization(thermal: &ThermalState, site: FactorId) -> Result<f64, Error> {
-    spin_of(&thermal.diagonalized().space, site)?;
+    thermal
+        .diagonalized()
+        .space
+        .check_spin(site, "spin_magnetization")?;
     Ok(thermal.expectation(&spin_sz(site))?.re)
 }
 
@@ -50,8 +53,8 @@ pub fn spin_correlation(
     j: FactorId,
 ) -> Result<SpinCorrelation, Error> {
     let space = &thermal.diagonalized().space;
-    spin_of(space, i)?;
-    spin_of(space, j)?;
+    space.check_spin(i, "spin_correlation")?;
+    space.check_spin(j, "spin_correlation")?;
     if i == j {
         return Err(Error::InvalidInput(
             "spin_correlation: the two sites must be distinct".to_owned(),
@@ -93,7 +96,7 @@ pub fn spin_structure_factor(
     }
     let mut total = 0.0;
     for (a, &i) in sites.iter().enumerate() {
-        let s = spin_of(space, i)? as f64 / 2.0;
+        let s = space.check_spin(i, "spin_structure_factor")? as f64 / 2.0;
         total += s * (s + 1.0);
         for (b, &j) in sites.iter().enumerate().skip(a + 1) {
             let exchange = spin_correlation(thermal, i, j)?.dot;
@@ -115,7 +118,7 @@ mod tests {
     use crate::models::{Heisenberg, Model};
 
     use crate::diagonalization::diagonalize;
-    use crate::models::heisenberg_model;
+    use crate::models::heisenberg_cluster;
     use crate::operators::{constant, spin_dot, spin_total_squared};
 
     /// The thermal state at the inverse temperature `beta` of the
@@ -134,8 +137,8 @@ mod tests {
 
     /// The dimer of two spin-1/2 sites `j S_1 . S_2`.
     fn dimer(j: f64, field: f64) -> Model {
-        heisenberg_model(&Heisenberg {
-            sites: vec![1, 1],
+        heisenberg_cluster(&Heisenberg {
+            s2: vec![1, 1],
             bonds: vec![(0, 1, j, 1.0)],
             field,
         })
@@ -223,8 +226,8 @@ mod tests {
         let positions = [0.0, 1.0, 2.0, 3.0];
         let open = -(3.0 + 2.0 * 3.0f64.sqrt()) * j / 4.0;
         for (bonds, ground) in [(&ring[..], -2.0 * j), (&chain[..], open)] {
-            let model = heisenberg_model(&Heisenberg {
-                sites: vec![1; 4],
+            let model = heisenberg_cluster(&Heisenberg {
+                s2: vec![1; 4],
                 bonds: bonds.iter().map(|&(i, k)| (i, k, j, 1.0)).collect(),
                 field: 0.0,
             })
@@ -243,8 +246,8 @@ mod tests {
                 spin_structure_factor(&thermal, &sites, &positions, 0.0).expect("structure factor");
             assert!(zero.abs() < 1e-12, "{zero}");
         }
-        let model = heisenberg_model(&Heisenberg {
-            sites: vec![1; 4],
+        let model = heisenberg_cluster(&Heisenberg {
+            s2: vec![1; 4],
             bonds: ring.iter().map(|&(i, k)| (i, k, j, 1.0)).collect(),
             field: 0.0,
         })
@@ -270,8 +273,8 @@ mod tests {
     /// `<S_1 . S_2> = - 1`, the ground-state energy over `j`.
     #[test]
     fn unequal_spins_at_zero_temperature() {
-        let model = heisenberg_model(&Heisenberg {
-            sites: vec![2, 1],
+        let model = heisenberg_cluster(&Heisenberg {
+            s2: vec![2, 1],
             bonds: vec![(0, 1, 2.0, 1.0)],
             field: 0.0,
         })

@@ -11,7 +11,7 @@ use fir::complex::Complex;
 use crate::correlation::chains::{Chain, ChainSearch};
 use crate::error::Error;
 use crate::operators::Expr;
-use crate::spectral::Matsubara;
+use crate::spectral::{Links, Matsubara};
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
@@ -19,7 +19,6 @@ use crate::budget::DENSE_BUDGET;
 use crate::budget::{dense, ensure};
 use crate::correlation::chains::{orderings, sign};
 use crate::operators::oddness;
-use crate::spectral::links;
 
 /// The settings of the Green's functions of several imaginary times.
 #[derive(Clone, Debug)]
@@ -111,7 +110,7 @@ impl MultiTime {
                 }
             }
         }
-        let linked = links(diag, operators)?;
+        let linked = Links::of(diag, operators)?;
         // the statistics of the transform of the two-point function
         let fermionic = if k == 1 && oddness(&diag.space, &operators[1]) == Some(parities[0]) {
             Some(parities[0])
@@ -1107,7 +1106,7 @@ mod tests {
             };
             let found = function.imfreq(&ns).expect("matsubara");
             let expected: Vec<Complex> = lehmann
-                .term_list(channel, channel, &Default::default())
+                .terms(channel, channel, &Default::default())
                 .expect("terms")
                 .imfreq(&ns)
                 .expect("imfreq")

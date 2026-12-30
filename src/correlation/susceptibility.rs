@@ -16,13 +16,11 @@ use crate::dense::MatrixExt;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::operators::Expr;
-use crate::spectral::Matsubara;
+use crate::spectral::{Forward, Matsubara};
 use crate::thermal::ThermalState;
 
 use crate::operators::oddness;
-use crate::spectral::{
-    accumulate_tau, boltzmann_quotient, forward, leading, leading_to, shifted_energies,
-};
+use crate::spectral::{accumulate_tau, boltzmann_quotient, leading, shifted_energies};
 
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
@@ -276,11 +274,11 @@ pub fn susceptibility(
     for (source, block) in diag.blocks().iter().enumerate() {
         let (weights, size) = (ts.weights(source), block.evals.len());
         // the blocks the first operators lead this one to, itself included
-        let (mut targets, forward) = forward(diag, operators.iter().map(|(a, _)| a), source)?;
-        targets.insert(source);
-        for target in targets {
+        let mut forward = Forward::of(diag, operators.iter().map(|(a, _)| a), source)?;
+        forward.targets.insert(source);
+        for &target in &forward.targets {
             let mut kernels = Vec::with_capacity(operators.len());
-            for (channel, ((a, b), links)) in operators.iter().zip(&forward).enumerate() {
+            for (channel, ((_, b), links)) in operators.iter().zip(&forward.links).enumerate() {
                 // `<m|A|n>`: from the columns of the kernel to its rows
                 let x = leading(links, target);
                 if x.is_none() && target != source {
@@ -294,7 +292,8 @@ pub fn susceptibility(
                     _ => DenseMat::zeros_shape(diag.blocks()[target].evals.len(), size),
                 };
                 if target == source {
-                    let first = leading_to(diag, a, source, source)?
+                    let first = x
+                        .cloned()
                         .unwrap_or_else(|| DenseMat::zeros_shape(size, size));
                     let second = leading_to(diag, b, source, source)?
                         .unwrap_or_else(|| DenseMat::zeros_shape(size, size));
@@ -327,6 +326,23 @@ pub fn susceptibility(
         means,
         parts,
     })
+}
+
+/// The matrix of the operator `op` between the eigenstates of the block
+/// `source` and those of the block `target`, `None` when the operator
+/// does not lead there: the way back of the second operator of a
+/// channel, from the block the first one leads to.
+///
+/// # Errors
+/// Returns the errors of `Diagonalized::connect` and rejects an
+/// incomplete projection of the intermediate states.
+fn leading_to(
+    diag: &Diagonalized,
+    op: &Expr,
+    source: usize,
+    target: usize,
+) -> Result<Option<DenseMat>, Error> {
+    Ok(leading(&diag.connect_complete(op, source, 0.0)?, target).cloned())
 }
 
 #[cfg(test)]

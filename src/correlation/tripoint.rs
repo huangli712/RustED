@@ -21,7 +21,6 @@ use crate::correlation::triangle::NORMAL;
 
 use crate::correlation::chains::check_modes;
 use crate::correlation::triangle::{triangle, weighted};
-use crate::spectral::links;
 
 /// A channel of the three-point susceptibility.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,7 +242,7 @@ pub fn three_point(
     let (one, two, three, four) = opts.modes;
     check_modes(&diag.space, [one, two, three, four], "three_point")?;
     let defined = definition(channel, opts.modes);
-    let linked: Links = links(diag, &defined.operators)?;
+    let linked = Links::of(diag, &defined.operators)?;
     let mut search = ChainSearch::new(ts, &linked, opts.budget);
     let mut region =
         |positions: &[usize], sign: f64, latest_is_first: bool| -> Result<Region, Error> {

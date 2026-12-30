@@ -14,13 +14,13 @@ use crate::correlation::chains::{Chain, ChainSearch};
 use crate::error::Error;
 use crate::hilbert::{FactorId, Space};
 use crate::operators::{Elem, Expr};
-use crate::spectral::Matsubara;
+use crate::spectral::{Links, Matsubara};
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::correlation::chains::{check_modes, orderings, sign};
-use crate::spectral::{boltzmann_quotient, links};
+use crate::spectral::boltzmann_quotient;
 
 /// A channel `(i, j, k, l)` of the two-particle Green's function, the
 /// operators `c_i`, `c_j`, `c^dag_k` and `c^dag_l` in the order of the
@@ -311,7 +311,7 @@ pub fn two_particle(ts: &ThermalState, opts: &TwoParticleOpts) -> Result<TwoPart
     let mut channels = Vec::with_capacity(opts.channels.len());
     for channel in &opts.channels {
         let operators = operators(&diag.space, channel)?;
-        let linked = links(diag, &operators)?;
+        let linked = Links::of(diag, &operators)?;
         let mut search = ChainSearch::new(ts, &linked, opts.budget);
         let mut terms: [Vec<Chain>; 6] = from_fn(|_| Vec::new());
         for (slot, [p, q, r]) in terms.iter_mut().zip(time_orderings()) {
@@ -333,7 +333,6 @@ mod tests {
     use fir::math::{boltzmann_weights, iomega};
 
     use crate::hilbert::{Factor, Spin};
-    use crate::spectral::Links;
     use crate::thermal::TruncatedThermal;
 
     use crate::models::hubbard_chain;
@@ -623,7 +622,7 @@ mod tests {
             let state = thermal(&hamiltonian, &space, 4.0);
             let channel = (modes[0], modes[1], modes[0], modes[1]);
             let operators = operators(&space, &channel).expect("operators");
-            let links = links(state.diagonalized(), &operators).expect("links");
+            let links = Links::of(state.diagonalized(), &operators).expect("links");
             let found = two_particle(
                 &state,
                 &TwoParticleOpts {

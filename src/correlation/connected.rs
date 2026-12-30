@@ -118,7 +118,7 @@ impl ConnectedTwoParticle {
     ///
     /// # Errors
     /// Returns the channel and frequency errors of `TwoParticle::imfreq`
-    /// and the errors of `SingleParticleGreen::term_list`.
+    /// and the errors of `SingleParticleGreen::terms`.
     pub fn bubble(
         &self,
         channel: usize,
@@ -132,10 +132,10 @@ impl ConnectedTwoParticle {
         let first: Vec<i64> = triples.iter().map(|triple| triple.0).collect();
         let second: Vec<i64> = triples.iter().map(|triple| triple.1).collect();
         let opts = PoleReductionOpts::default();
-        let g_ik = green.term_list(pi, pk, &opts)?.imfreq(&first)?;
-        let g_jl = green.term_list(pj, pl, &opts)?.imfreq(&second)?;
-        let g_il = green.term_list(pi, pl, &opts)?.imfreq(&first)?;
-        let g_jk = green.term_list(pj, pk, &opts)?.imfreq(&second)?;
+        let g_ik = green.terms(pi, pk, &opts)?.imfreq(&first)?;
+        let g_jl = green.terms(pj, pl, &opts)?.imfreq(&second)?;
+        let g_il = green.terms(pi, pl, &opts)?.imfreq(&first)?;
+        let g_jk = green.terms(pj, pk, &opts)?.imfreq(&second)?;
         Ok(triples
             .iter()
             .enumerate()
@@ -228,7 +228,7 @@ impl ConnectedTwoParticle {
     ///
     /// # Errors
     /// Returns the channel and frequency errors of `TwoParticle::imfreq`
-    /// and the errors of `SingleParticleGreen::term_list`.
+    /// and the errors of `SingleParticleGreen::terms`.
     pub fn imfreq(
         &self,
         channel: usize,

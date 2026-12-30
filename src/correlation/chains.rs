@@ -269,7 +269,6 @@ mod tests {
 
     use crate::budget::DENSE_BUDGET;
 
-    use crate::spectral::links;
     use crate::testing::{c, cd, hubbard, thermal};
 
     /// Every ordering of `0..k` is a permutation of them and no two
@@ -326,7 +325,7 @@ mod tests {
         let (space, h) = hubbard(2, 1.0, 4.0, 0.7);
         let state = thermal(&h, &space, beta);
         let operators = [c(0), c(1), cd(2), cd(3)];
-        let links = links(state.diagonalized(), &operators).expect("links");
+        let links = Links::of(state.diagonalized(), &operators).expect("links");
         let odd = [true; 3];
         let mut counts = Vec::new();
         for order in orderings(3) {
