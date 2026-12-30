@@ -20,7 +20,7 @@ use crate::operators::Expr;
 use crate::thermal::TpqOpts;
 use crate::thermal::storage::BasisStorage;
 
-use crate::budget::{dense, ensure, uncountable};
+use crate::budget::{dense_bytes, ensure, uncountable};
 use crate::diagonalization::diagonalize_thermal;
 use crate::krylov::{check_krylov, small_problem};
 use crate::sampling::gaussian_start;
@@ -51,7 +51,7 @@ impl InitialEnsemble {
     ) -> Result<usize, Error> {
         let krylov = krylov.min(basis.len());
         let lifted = match basis {
-            BlockBasis::Projected(_) => dense(basis.sector().len(), 1, 2),
+            BlockBasis::Projected(_) => dense_bytes(basis.sector().len(), 1, 2),
             BlockBasis::Fock(_) => 0,
         };
         BasisStorage::Free

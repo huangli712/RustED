@@ -86,7 +86,7 @@ impl<'a> Source<'a> for SplicedRun<'a> {
 /// `Error::CapacityExceeded` when the rows of the reduction of all the
 /// parts, the covariance and the outputs do not fit the dense budget.
 pub fn ftlm_merge(parts: &[FtlmPart]) -> Result<Vec<ThermodynamicEstimate>, Error> {
-    let mut gathered = gather(parts)?;
+    let mut gathered = splice_parts(parts)?;
     let SplicedRun {
         betas, observables, ..
     } = &gathered;
@@ -105,7 +105,7 @@ pub fn ftlm_merge(parts: &[FtlmPart]) -> Result<Vec<ThermodynamicEstimate>, Erro
 ///
 /// # Errors
 /// Returns the errors of `ftlm_merge`.
-pub(super) fn gather(parts: &[FtlmPart]) -> Result<SplicedRun<'_>, Error> {
+pub(super) fn splice_parts(parts: &[FtlmPart]) -> Result<SplicedRun<'_>, Error> {
     let Some(first) = parts.first() else {
         return Err(Error::InvalidInput(
             "ftlm_merge: no part to merge".to_owned(),

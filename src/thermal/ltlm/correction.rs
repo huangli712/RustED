@@ -29,7 +29,7 @@ use crate::spectral::check_betas;
 use crate::thermal::ltlm::block::take_block_ltlm;
 use crate::thermal::ltlm::reduce::reduce_ltlm;
 
-/// Reject unusable options and inverse temperatures.
+/// Refuse unusable options and inverse temperatures.
 ///
 /// # Errors
 ///
@@ -210,7 +210,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::sampling::gaussian_start;
     use crate::testing::{
-        applied, atom, chain, close, fock_blocks, hopping, hubbard, overlap, thermal,
+        applied, assert_close, atom, chain, fock_blocks, hopping, hubbard, overlap, thermal,
         thermodynamics,
     };
     use crate::thermal::ftlm;
@@ -254,10 +254,10 @@ mod tests {
                 let exact = thermal(h, space, beta);
                 let row = &found.results[j];
                 let partition = (exact.ln_partition_function() + beta * exact.energy_min()).exp();
-                close(row.partition.mean, partition, "the partition function");
-                close(row.energy.mean, exact.energy(), "the energy");
-                close(row.entropy.mean, exact.entropy(), "the entropy");
-                close(row.heat.mean, exact.heat_capacity(), "the heat capacity");
+                assert_close(row.partition.mean, partition, "the partition function");
+                assert_close(row.energy.mean, exact.energy(), "the energy");
+                assert_close(row.entropy.mean, exact.entropy(), "the entropy");
+                assert_close(row.heat.mean, exact.heat_capacity(), "the heat capacity");
                 assert_eq!(
                     (
                         row.partition.error,
@@ -272,7 +272,7 @@ mod tests {
                     assert!(row.free.is_none());
                 } else {
                     let free = row.free.as_ref().expect("the free energy");
-                    close(
+                    assert_close(
                         free.mean,
                         exact.free_energy().expect("free energy"),
                         "the free energy",
@@ -307,7 +307,7 @@ mod tests {
             let found = ltlm(&h, &space, &blocks, &[beta], &observables, &opts).expect("ltlm");
             let (_, _, _, values) = thermodynamics(&h, &observables, &space, &whole, beta);
             for (o, &value) in values.iter().enumerate() {
-                close(
+                assert_close(
                     found.results[0].observables[o].mean,
                     value,
                     "the observable {o}",
@@ -414,18 +414,18 @@ mod tests {
             let [z, a, b, o, low_z] = totals;
             let u = a / z;
             let row = &found.results[j];
-            close(row.partition.mean, z, "the partition function");
-            close(row.energy.mean, u, "the energy");
-            close(
+            assert_close(row.partition.mean, z, "the partition function");
+            assert_close(row.energy.mean, u, "the energy");
+            assert_close(
                 row.heat.mean,
                 beta * beta * (b / z - u * u),
                 "the heat capacity",
             );
-            close(row.entropy.mean, z.ln() + beta * (u - e_ref), "the entropy");
-            close(row.observables[0].mean, o / z, "the observable");
-            close(found.kept[j].mean, low_z / z, "the share of the low states");
+            assert_close(row.entropy.mean, z.ln() + beta * (u - e_ref), "the entropy");
+            assert_close(row.observables[0].mean, o / z, "the observable");
+            assert_close(found.kept[j].mean, low_z / z, "the share of the low states");
             let missed = (rows[j][0][0] - rows[j][1][0]).abs();
-            close(
+            assert_close(
                 row.partition.error,
                 (dim - 1) as f64 * missed / 2.0,
                 "the error of the partition function",

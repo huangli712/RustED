@@ -185,7 +185,7 @@ pub(crate) fn ordered_diagonal(
 
 /// A vector of the `dim` coordinates supported on the first
 /// `support` of them, pseudo-random from the `seed`.
-pub(crate) fn supported(dim: usize, support: usize, seed: u64) -> Vec<Complex> {
+pub(crate) fn supported_vector(dim: usize, support: usize, seed: u64) -> Vec<Complex> {
     let mut rng = Xorshift64::new(seed);
     (0..dim)
         .map(|k| {
@@ -200,13 +200,13 @@ pub(crate) fn supported(dim: usize, support: usize, seed: u64) -> Vec<Complex> {
 
 /// The hybridization function vanishing identically: `count`
 /// matrices of `orbitals x orbitals`.
-pub(crate) fn none(orbitals: usize, count: usize) -> Vec<DenseMat> {
+pub(crate) fn zero_hybridization(orbitals: usize, count: usize) -> Vec<DenseMat> {
     vec![DenseMat::zeros_shape(orbitals, orbitals); count]
 }
 
 /// The half width of the Lorentzian `broadening` of the options of a
 /// test.
-pub(crate) fn eta(broadening: Broadening) -> f64 {
+pub(crate) fn lorentzian_half_width(broadening: Broadening) -> f64 {
     broadening
         .lorentzian()
         .expect("the options of the test broaden Lorentzian")

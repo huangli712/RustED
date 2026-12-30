@@ -15,7 +15,7 @@ use crate::error::Error;
 
 use crate::budget::EIGH_COPIES;
 
-use crate::budget::dense;
+use crate::budget::dense_bytes;
 
 /// How the start vectors of a block are handled: the Krylov basis kept,
 /// or the three-term recurrence without it.
@@ -123,6 +123,6 @@ pub(super) fn sample_peak(
     path.vectors(krylov, betas, observables)
         .checked_mul(action.dim())?
         .checked_mul(size_of::<Complex>())?
-        .checked_add(dense(krylov, krylov, EIGH_COPIES + 1))?
+        .checked_add(dense_bytes(krylov, krylov, EIGH_COPIES + 1))?
         .checked_add(action.lifted_bytes()?)
 }

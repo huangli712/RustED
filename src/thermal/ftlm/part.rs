@@ -285,10 +285,10 @@ mod tests {
     use crate::models::hubbard_chain;
     use crate::symmetry::build_blocks;
     use crate::testing::{
-        action_within, fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation,
-        total_number, within_relative,
+        action_within, assert_within_relative, fock_blocks, hubbard, hubbard_ring, ring_symmetries,
+        ring_translation, total_number,
     };
-    use crate::thermal::ftlm::merge::{ftlm_merge, gather};
+    use crate::thermal::ftlm::merge::{ftlm_merge, splice_parts};
     use crate::thermal::ftlm::tail::tail_with_table;
     use crate::thermal::ftlm::trace::{ftlm, ftlm_with_table, ftlm_within};
     use crate::thermal::storage::sample_peak;
@@ -533,10 +533,10 @@ mod tests {
         assert!(DENSE_BUDGET / peak >= threads());
         assert_eq!(dispatched(), vec![(BasisStorage::Basis, threads())]);
         for (x, y) in table.iter().zip(&found) {
-            within_relative(x.partition.mean, y.partition.mean, "Z");
-            within_relative(x.energy.mean, y.energy.mean, "E");
-            within_relative(x.entropy.mean, y.entropy.mean, "S");
-            within_relative(x.heat.mean, y.heat.mean, "C");
+            assert_within_relative(x.partition.mean, y.partition.mean, "Z");
+            assert_within_relative(x.energy.mean, y.energy.mean, "E");
+            assert_within_relative(x.entropy.mean, y.entropy.mean, "S");
+            assert_within_relative(x.heat.mean, y.heat.mean, "C");
         }
 
         // the tail, its threshold halfway between the two lowest dense
@@ -552,8 +552,8 @@ mod tests {
         };
         let x = tail_with_table(&h, &space, &blocks, tail, &opts, true).expect("table");
         let y = tail_with_table(&h, &space, &blocks, tail, &opts, false).expect("rows");
-        within_relative(x.mean, y.mean, "the tail");
-        within_relative(x.error, y.error, "the error of the tail");
+        assert_within_relative(x.mean, y.mean, "the tail");
+        assert_within_relative(x.error, y.error, "the error of the tail");
     }
 
     /// The model of the shards: the 4-site Hubbard chain and the sectors
@@ -630,7 +630,7 @@ mod tests {
                 let parts = parts_of(&h, &space, &blocks, &betas, &observables, opts, count);
                 // the data spliced back: every start vector of every
                 // block once, by its number
-                let gathered = gather(&parts).expect("gathered");
+                let gathered = splice_parts(&parts).expect("gathered");
                 let counts: Vec<usize> = gathered
                     .blocks
                     .iter()
@@ -677,7 +677,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [2, 2]
         );
-        let gathered = gather(&two).expect("gathered");
+        let gathered = splice_parts(&two).expect("gathered");
         assert_eq!(gathered.blocks.len(), 1);
         assert_eq!(
             gathered.blocks[0]

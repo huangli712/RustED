@@ -57,7 +57,7 @@ pub(super) fn take_block_ftlm(
     } = *call;
     // the Hamiltonian, then the observables, one at a time
     let (peak, resident) = held.allowances(limits)?;
-    let action = operator(call, h, basis, peak, resident, whole.as_deref())?;
+    let action = build_operator(call, h, basis, peak, resident, whole.as_deref())?;
     let action_bytes = action.bytes();
     held.resident += action_bytes;
     if let Some(whole) = whole.as_deref_mut() {
@@ -73,7 +73,7 @@ pub(super) fn take_block_ftlm(
     let mut ops_resident = 0usize;
     for op in observables {
         let (peak, resident) = held.allowances(limits)?;
-        let built = operator(call, op, basis, peak, resident, whole.as_deref())?;
+        let built = build_operator(call, op, basis, peak, resident, whole.as_deref())?;
         let bytes = built.bytes();
         held.resident += bytes;
         ops_resident += bytes;
@@ -141,7 +141,7 @@ pub(super) fn take_block_ftlm(
 /// Returns `Error::CapacityExceeded` if the shard can only build rows
 /// where the whole run uses a table, and the errors of
 /// `Action::on_block_within` and `Action::table_within`.
-fn operator<'a>(
+fn build_operator<'a>(
     call: &FtlmRequest<'_>,
     expr: &Expr,
     basis: &'a BlockBasis,
@@ -191,7 +191,7 @@ mod tests {
     use crate::sampling::uniform_or_basis_start;
     use crate::symmetry::build_blocks;
     use crate::testing::{
-        close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
+        assert_close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
     };
     use crate::thermal::ftlm::contribution::contribute;
     use crate::thermal::ftlm::trace::ftlm;
@@ -287,11 +287,11 @@ mod tests {
                 }
             }
             let (u, u2, average) = (a / z, b / z, o / z);
-            close_loosely(found.partition.mean, z, "Z");
-            close_loosely(found.energy.mean, u, "E");
-            close_loosely(found.heat.mean, beta * beta * (u2 - u * u), "C");
-            close_loosely(found.entropy.mean, z.ln() + beta * (u - e_ref), "S");
-            close_loosely(found.observables[0].mean, average, "<O>");
+            assert_close_loosely(found.partition.mean, z, "Z");
+            assert_close_loosely(found.energy.mean, u, "E");
+            assert_close_loosely(found.heat.mean, beta * beta * (u2 - u * u), "C");
+            assert_close_loosely(found.entropy.mean, z.ln() + beta * (u - e_ref), "S");
+            assert_close_loosely(found.observables[0].mean, average, "<O>");
             let errors = [
                 found.partition.error,
                 found.energy.error,

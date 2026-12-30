@@ -192,14 +192,15 @@ mod tests {
     use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
     use crate::thermal::ftlm::call::DISPATCHED;
 
-    use crate::budget::dense;
+    use crate::budget::dense_bytes;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::symmetry::build_blocks;
     use crate::testing::{
-        action_within, chain, close_loosely, fock_blocks, hermitian_action, hubbard, hubbard_ring,
-        ring_symmetries, ring_translation, structured, table_bytes, total_number, within_relative,
+        action_within, assert_close_loosely, assert_within_relative, chain, fock_blocks,
+        hermitian_action, hubbard, hubbard_ring, ring_symmetries, ring_translation, structured,
+        table_bytes, total_number,
     };
     use crate::thermal::ftlm::contribution::contribution_bytes;
     use crate::thermal::ftlm::tail::{ftlm_tail, tail_within};
@@ -251,16 +252,16 @@ mod tests {
                 }
             }
             let (u, u2) = (a / z, b / z);
-            close_loosely(found.partition.mean, z, "Z");
-            close_loosely(found.energy.mean, u, "E");
-            close_loosely(found.heat.mean, beta * beta * (u2 - u * u), "C");
+            assert_close_loosely(found.partition.mean, z, "Z");
+            assert_close_loosely(found.energy.mean, u, "E");
+            assert_close_loosely(found.heat.mean, beta * beta * (u2 - u * u), "C");
             // `S = ln Z + beta (U - E_min)`, `Z` on the scale of `E_min`
-            close_loosely(
+            assert_close_loosely(
                 found.entropy.mean,
                 z.ln() + beta * (u - state.energy_min()),
                 "S",
             );
-            close_loosely(
+            assert_close_loosely(
                 found.observables[0].mean,
                 state.expectation(&op).expect("expectation").re,
                 "<O>",
@@ -282,7 +283,7 @@ mod tests {
                     assert_eq!(found.heat.mean, 0.0);
                 }
                 Some(free) => {
-                    close_loosely(free.mean, state.energy_min() - z.ln() / beta, "F");
+                    assert_close_loosely(free.mean, state.energy_min() - z.ln() / beta, "F");
                     assert_eq!(free.error, 0.0);
                 }
             }
@@ -679,7 +680,7 @@ mod tests {
             Sector::new(&model.space, &[Charge::NUp(4), Charge::NDown(4)]).expect("sector"),
         )];
         assert_eq!(blocks[0].sector().len(), 4900);
-        let small = dense(4900, 4900, EIGH_COPIES + 1);
+        let small = dense_bytes(4900, 4900, EIGH_COPIES + 1);
         assert!(small > DENSE_BUDGET);
         for budget in [DENSE_BUDGET, 5 * 4900 * size_of::<Complex>()] {
             forget();
@@ -793,12 +794,13 @@ mod tests {
     /// the samples at a time are one when the budget holds one sample,
     /// more with room.
     #[test]
-    fn the_peak_the_path_and_the_samples_at_a_time() {
+    fn the_peak_counts_the_vectors_alive_on_each_path_and_the_path_and_the_samples_follow_the_budget()
+     {
         let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
         let blocks: Vec<BlockBasis> = fock_blocks(&space)[3..4].to_vec();
         let action = hermitian_action(&space, &h, blocks[0].sector()).expect("action");
         let (dim, krylov) = (20, 20);
-        let small = dense(krylov, krylov, EIGH_COPIES + 1);
+        let small = dense_bytes(krylov, krylov, EIGH_COPIES + 1);
         let vector = dim * size_of::<Complex>();
         assert_eq!(
             sample_peak(&action, krylov, BasisStorage::Basis, 54, 2),
@@ -1217,10 +1219,10 @@ mod tests {
         // one start vector at a time
         assert_eq!(dispatched(), vec![(BasisStorage::Basis, 1)]);
         let (x, y) = (&table[0], &found[0]);
-        within_relative(x.partition.mean, y.partition.mean, "Z");
-        within_relative(x.energy.mean, y.energy.mean, "E");
-        within_relative(x.entropy.mean, y.entropy.mean, "S");
-        within_relative(x.heat.mean, y.heat.mean, "C");
+        assert_within_relative(x.partition.mean, y.partition.mean, "Z");
+        assert_within_relative(x.energy.mean, y.energy.mean, "E");
+        assert_within_relative(x.entropy.mean, y.entropy.mean, "S");
+        assert_within_relative(x.heat.mean, y.heat.mean, "C");
     }
 
     /// `ftlm` with `StartKind::Basis` and a Krylov space of the dimension of

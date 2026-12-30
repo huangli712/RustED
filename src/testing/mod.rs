@@ -44,8 +44,8 @@ pub(crate) use symmetry::{
 };
 
 pub(crate) use reference::{
-    dense_rixs, eta, gauss, hermitian, lehmann, lehmann_sum, none, ordered_diagonal, random,
-    supported,
+    dense_rixs, gauss, hermitian, lehmann, lehmann_sum, lorentzian_half_width, ordered_diagonal,
+    random, supported_vector, zero_hybridization,
 };
 
 pub(crate) use states::{
@@ -55,9 +55,10 @@ pub(crate) use states::{
 };
 
 pub(crate) use close::{
-    agree, agree_complex, agree_lowest, agree_real, agree_within, agree_within_peak, assert_lowest,
-    assert_vectors_close, close, close_loosely, deviation, distinct, matrices_agree,
-    matrices_close, slices_agree, slices_close, strong, values_close, within_relative,
+    assert_close, assert_close_loosely, assert_close_within, assert_complexes_close, assert_lowest,
+    assert_lowest_eigenvalues, assert_reals_close, assert_vectors_close, assert_within_relative,
+    close_within_peak, deviation, distinct, eigenvalues_close, matrices_close, matrix_lists_close,
+    reals_close, slices_close, strong, values_close,
 };
 
 pub(crate) use actions::{action_within, general_action, hermitian_action};

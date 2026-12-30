@@ -20,7 +20,7 @@ use crate::thermal::weights::ThermalWeights;
 use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::apply_elem;
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 
 /// A thermal state whose weights below a cutoff are masked, with the
 /// weight the masking carried away.
@@ -200,7 +200,7 @@ impl ThermalState {
                 )));
             }
         }
-        ensure(dense(k, k, 1), DENSE_BUDGET)?;
+        ensure(dense_bytes(k, k, 1), DENSE_BUDGET)?;
         let mut rho = vec![Complex::ZERO; k * k];
         let blocks = self.diag.blocks();
         let union = BlockLayout::union_of(space, blocks.iter().map(|block| &block.basis));
@@ -213,7 +213,10 @@ impl ThermalState {
             let vectors = match &block.basis {
                 BlockBasis::Fock(_) => &block.evecs,
                 BlockBasis::Projected(projection) => {
-                    ensure(dense(sector.len(), block.basis.len(), 1), DENSE_BUDGET)?;
+                    ensure(
+                        dense_bytes(sector.len(), block.basis.len(), 1),
+                        DENSE_BUDGET,
+                    )?;
                     lifted = projection.materialize()?.matmul(&block.evecs);
                     &lifted
                 }
@@ -272,7 +275,7 @@ impl ThermalState {
     ///
     /// # Errors
     /// Returns the errors of `ThermalState::expectation`.
-    pub fn d(&self, up: FactorId, down: FactorId) -> Result<f64, Error> {
+    pub fn double_occupancy(&self, up: FactorId, down: FactorId) -> Result<f64, Error> {
         let op = Expr::new(Complex::ONE, vec![Elem::Number(up), Elem::Number(down)]);
         Ok(self.expectation(&op)?.re)
     }
@@ -353,10 +356,10 @@ mod tests {
     use crate::entanglement::reduced_thermal;
     use crate::symmetry::build_blocks;
     use crate::testing::{
-        against_replay, agree_lowest, agree_within, atom, dense_spectrum, distinct, fock_blocks,
-        hermitian, hubbard, hubbard_ring, kept, mixed_blocks, modes, multiplets_of, quarter_level,
-        replay, ring_particle_hole, ring_symmetries, ring_translation, spectra, structured,
-        thermal, total_number,
+        against_replay, assert_close_within, assert_lowest_eigenvalues, atom, dense_spectrum,
+        distinct, fock_blocks, hermitian, hubbard, hubbard_ring, kept, mixed_blocks, modes,
+        multiplets_of, quarter_level, replay, ring_particle_hole, ring_symmetries,
+        ring_translation, spectra, structured, thermal, total_number,
     };
 
     /// The closed forms of the Hubbard atom `(u, mu)` at `beta`:
@@ -422,7 +425,7 @@ mod tests {
         let found = &low.blocks[0];
         assert_eq!(found.evals.len(), 2);
         assert_eq!(found.evecs[0].len(), dim);
-        agree_lowest("the lowest", &found.evals, expected, 1e-10);
+        assert_lowest_eigenvalues("the lowest", &found.evals, expected, 1e-10);
         for (e, r) in found.evals.iter().zip(&found.residuals) {
             assert!(*r <= 1e-10 * (1.0 + e.abs()), "the residual {r}");
         }
@@ -435,7 +438,7 @@ mod tests {
             kept.evals.len()
         );
         assert_eq!(kept.evecs[0].len(), dim);
-        agree_within(
+        assert_close_within(
             "the thermal states",
             &kept.evals,
             &expected[..kept.evals.len()],
@@ -509,7 +512,8 @@ mod tests {
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the
     /// closed forms.
     #[test]
-    fn hubbard_atom_thermodynamics() {
+    fn the_hubbard_atom_gives_its_partition_function_occupations_and_double_occupancy_against_the_closed_forms()
+     {
         let (u, mu, beta) = (1.7, 0.6, 4.0);
         let (space, h) = hubbard(1, 0.0, u, mu);
         let state = thermal(&h, &space, beta);
@@ -519,7 +523,7 @@ mod tests {
         let ids = space.storage_order();
         assert!((state.n(ids[0]).expect("n") - n).abs() < 1e-14);
         assert!((state.n(ids[1]).expect("n") - n).abs() < 1e-14);
-        assert!((state.d(ids[0], ids[1]).expect("d") - d).abs() < 1e-14);
+        assert!((state.double_occupancy(ids[0], ids[1]).expect("d") - d).abs() < 1e-14);
         let z_shift = (-beta * mu).exp() + 2.0 + (-beta * (u - mu)).exp();
         assert!((state.shifted_partition_function() - z_shift).abs() < 1e-13);
         assert!((state.energy_min() + mu).abs() < 1e-12);
@@ -527,7 +531,7 @@ mod tests {
 
     /// A single level: `Z_shift = 1 + e^{-beta (eps - E_min)}`.
     #[test]
-    fn single_level_partition_function() {
+    fn the_partition_function_of_a_single_level_is_one_plus_the_shifted_boltzmann_weight() {
         let space = Space::new(vec![Factor::Fermion {
             site: 0,
             orbital: 0,
@@ -610,7 +614,8 @@ mod tests {
     /// The density matrix is Hermitian with the occupations on the
     /// diagonal and the particle number as trace.
     #[test]
-    fn density_matrix_of_the_dimer() {
+    fn the_density_matrix_is_hermitian_with_the_occupations_on_the_diagonal_and_the_particle_number_as_trace()
+     {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.5);
         let state = thermal(&h, &space, 5.0);
         let ids = space.storage_order();
@@ -631,7 +636,8 @@ mod tests {
     /// matrix and with a direct contraction, for Hermitian and
     /// non-symmetric matrices.
     #[test]
-    fn expectation_matrix_contractions() {
+    fn expectation_matrix_agrees_with_the_expression_of_the_same_matrix_and_with_a_direct_contraction()
+     {
         let mut rng = Xorshift64::new(21);
         let (space, h) = hubbard(2, 0.5, 1.0, 0.5);
         let all = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
@@ -780,7 +786,8 @@ mod tests {
     /// half-filled dimer, `ln dim` at `beta = 0` where the heat
     /// capacity vanishes and the free energy diverges.
     #[test]
-    fn entropy_limits() {
+    fn the_entropy_is_ln_2_on_the_twofold_ground_state_zero_on_the_unique_one_and_ln_dim_at_beta_zero()
+     {
         let (space, h) = hubbard(1, 0.0, 1.7, 0.6);
         let state = thermal(&h, &space, 200.0);
         assert!((state.entropy() - 2.0f64.ln()).abs() < 1e-12);
@@ -798,7 +805,7 @@ mod tests {
     /// difference, `F <= <H>`, and `F = -ln Z / beta` of the unshifted
     /// spectrum.
     #[test]
-    fn dimer_consistency() {
+    fn the_heat_capacity_the_free_energy_and_the_entropy_of_the_dimer_are_consistent() {
         let (space, h) = hubbard(2, 1.0, 4.0, 0.3);
         let (beta, step) = (1.3, 1e-4);
         let state = thermal(&h, &space, beta);
@@ -822,7 +829,7 @@ mod tests {
     /// A spectrum without any state has no thermal state: `Z` would
     /// vanish and every expectation value would be undefined.
     #[test]
-    fn an_empty_spectrum_is_rejected() {
+    fn an_empty_spectrum_is_refused() {
         let (space, h) = hubbard(1, 0.0, 1.0, 0.0);
         let diag =
             diagonalize(&h, &space, &[], &DiagonalizationOpts::default()).expect("no blocks");
@@ -852,7 +859,9 @@ mod tests {
             .fold(f64::INFINITY, f64::min);
         assert!((level.energy - lowest).abs() < 1e-10);
         let thermal = ThermalState::new(dense, 400.0).expect("thermal state");
-        let d = thermal.d(FactorId::new(0), FactorId::new(1)).expect("d");
+        let d = thermal
+            .double_occupancy(FactorId::new(0), FactorId::new(1))
+            .expect("d");
         let pair = Expr::new(
             Complex::ONE,
             vec![
@@ -870,7 +879,7 @@ mod tests {
     /// error of a linear expectation value stays below `omitted` times
     /// the largest diagonal element of the operator.
     #[test]
-    fn the_atom_at_low_temperature() {
+    fn at_beta_20_the_cutoff_masks_the_empty_and_doubly_occupied_states_of_the_atom() {
         let (u, mu, beta) = (3.0, 1.5, 20.0);
         let (space, h, up, _) = atom(u, mu);
         let state = thermal(&h, &space, beta);
@@ -1001,7 +1010,7 @@ mod tests {
                 distinct(&lanczos.blocks[0].evals),
             );
             let common = by_davidson.len().min(by_lanczos.len());
-            agree_within(
+            assert_close_within(
                 "Davidson against Lanczos",
                 &by_davidson[..common],
                 &by_lanczos[..common],
@@ -1092,7 +1101,7 @@ mod tests {
                 let mut found = full.blocks[0].evals.clone();
                 found.sort_by(f64::total_cmp);
                 let dense = dense_spectrum(h, space, &block);
-                agree_within("every eigenvalue", &found, &dense.blocks()[0].evals, 1e-10);
+                assert_close_within("every eigenvalue", &found, &dense.blocks()[0].evals, 1e-10);
                 let state = ThermalState::new(dense, 5.0).expect("state");
                 for expr in [h, &n0] {
                     let a = full.expectation(expr).expect("expectation");

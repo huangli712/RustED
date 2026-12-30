@@ -88,7 +88,7 @@ pub(super) fn note(path: BasisStorage, at_once: usize) {
     DISPATCHED.with(|dispatched| dispatched.borrow_mut().push((path, at_once)));
 }
 
-/// Reject unusable options and inverse temperatures.
+/// Refuse unusable options and inverse temperatures.
 pub(super) fn check_ftlm(opts: &FtlmOpts, betas: &[f64]) -> Result<(), Error> {
     if opts.krylov == 0 {
         return Err(Error::InvalidInput(

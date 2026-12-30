@@ -21,7 +21,7 @@ pub(crate) fn matrices_close(a: &DenseMat, b: &DenseMat, tolerance: f64) -> bool
 }
 
 /// Whether two lists of matrices agree entry by entry.
-pub(crate) fn matrices_agree(found: &[DenseMat], exact: &[DenseMat], tolerance: f64) -> bool {
+pub(crate) fn matrix_lists_close(found: &[DenseMat], exact: &[DenseMat], tolerance: f64) -> bool {
     found.len() == exact.len()
         && found
             .iter()
@@ -30,19 +30,19 @@ pub(crate) fn matrices_agree(found: &[DenseMat], exact: &[DenseMat], tolerance: 
 }
 
 /// Whether two sorted lists of eigenvalues agree value by value.
-pub(crate) fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
+pub(crate) fn eigenvalues_close(a: &[f64], b: &[f64], tolerance: f64) -> bool {
     is_close_slices(a, b, tolerance, 0.0)
 }
 
 /// Whether every `found` is its `expected` one within `tolerance`,
 /// absolute and relative to the expected value.
-pub(crate) fn slices_agree(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
+pub(crate) fn reals_close(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
     is_close_slices(found, expected, tolerance, tolerance)
 }
 
 /// Whether every `found` is its `expected` one within `tolerance` times
 /// the largest expected value.
-pub(crate) fn agree_within_peak(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
+pub(crate) fn close_within_peak(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
     let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
     is_close_slices(found, expected, tolerance * peak, 0.0)
 }
@@ -53,7 +53,7 @@ pub(crate) fn deviation(a: &DenseMat, b: &DenseMat) -> f64 {
 }
 
 /// The given `value` is within `1e-12` relative of `expected`.
-pub(crate) fn close(value: f64, expected: f64, what: &str) {
+pub(crate) fn assert_close(value: f64, expected: f64, what: &str) {
     let missed = (value - expected).abs();
     assert!(
         is_close(value, expected, 1e-12, 1e-12),
@@ -77,7 +77,7 @@ pub(crate) fn assert_vectors_close(y: &[Complex], expected: &[Complex]) {
 }
 
 /// The given `value` is within `1e-11` relative of `expected`.
-pub(crate) fn close_loosely(value: f64, expected: f64, what: &str) {
+pub(crate) fn assert_close_loosely(value: f64, expected: f64, what: &str) {
     assert!(
         is_close(value, expected, 1e-11, 1e-11),
         "{what}: {value} against {expected}"
@@ -85,7 +85,7 @@ pub(crate) fn close_loosely(value: f64, expected: f64, what: &str) {
 }
 
 /// The given `value` is within `1e-9` relative of itself: two results of the same kind.
-pub(crate) fn within_relative(value: f64, expected: f64, what: &str) {
+pub(crate) fn assert_within_relative(value: f64, expected: f64, what: &str) {
     assert!(
         (value - expected).abs() <= 1e-9 * value.abs(),
         "{what}: {value} against {expected}"
@@ -100,7 +100,7 @@ pub(crate) fn slices_close(a: &[Complex], b: &[Complex], tolerance: f64) -> bool
 
 /// Every number of `found` within `tolerance` of the one of
 /// `expected` at its side.
-pub(crate) fn agree_real(found: &[f64], expected: &[f64], tolerance: f64, what: &str) {
+pub(crate) fn assert_reals_close(found: &[f64], expected: &[f64], tolerance: f64, what: &str) {
     assert_eq!(found.len(), expected.len(), "{what}: the lengths");
     for (n, (x, y)) in found.iter().zip(expected).enumerate() {
         assert!(
@@ -113,7 +113,12 @@ pub(crate) fn agree_real(found: &[f64], expected: &[f64], tolerance: f64, what: 
 
 /// Every number of `value` within `tolerance` of `expected`, number
 /// by number.
-pub(crate) fn agree_complex(value: &[Complex], expected: &[Complex], tolerance: f64, what: &str) {
+pub(crate) fn assert_complexes_close(
+    value: &[Complex],
+    expected: &[Complex],
+    tolerance: f64,
+    what: &str,
+) {
     assert_eq!(value.len(), expected.len(), "{what}: the lengths");
     for (n, (x, y)) in value.iter().zip(expected).enumerate() {
         let missed = (*x - *y).abs();
@@ -146,7 +151,7 @@ pub(crate) fn strong(found: &[(f64, f64)], least: f64) -> Vec<(f64, f64)> {
 /// Whether the `found` are as many as the `expected` and each one
 /// within `tolerance` of that of its rank; `what` names the
 /// comparison in the failure.
-pub(crate) fn agree_within(what: &str, found: &[f64], expected: &[f64], tolerance: f64) {
+pub(crate) fn assert_close_within(what: &str, found: &[f64], expected: &[f64], tolerance: f64) {
     assert_eq!(
         found.len(),
         expected.len(),
@@ -166,10 +171,10 @@ pub(crate) fn agree_within(what: &str, found: &[f64], expected: &[f64], toleranc
 /// partner may come with it or from `ground_level`, so the distinct
 /// values of `found` are the first of the distinct values of
 /// `evals`; `what` names the comparison in the failure.
-pub(crate) fn agree_lowest(what: &str, found: &[f64], evals: &[f64], tolerance: f64) {
+pub(crate) fn assert_lowest_eigenvalues(what: &str, found: &[f64], evals: &[f64], tolerance: f64) {
     let found = distinct(found);
     let expected = distinct(evals);
-    agree_within(what, &found, &expected[..found.len()], tolerance);
+    assert_close_within(what, &found, &expected[..found.len()], tolerance);
 }
 
 /// Assert the pairs found are the `expected` lowest dense ones within

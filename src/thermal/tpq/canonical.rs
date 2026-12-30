@@ -25,7 +25,7 @@ use crate::spectral::check_betas;
 use crate::thermal::tpq::block::take_block_tpq;
 use crate::thermal::tpq::reduce::reduce_tpq;
 
-/// Reject unusable options and inverse temperatures.
+/// Refuse unusable options and inverse temperatures.
 ///
 /// # Errors
 ///
@@ -236,7 +236,8 @@ mod tests {
     use crate::dense::eigh;
     use crate::sampling::gaussian_start;
     use crate::testing::{
-        applied, chain, close, fock_blocks, hopping, hubbard, overlap, thermal, thermodynamics,
+        applied, assert_close, chain, fock_blocks, hopping, hubbard, overlap, thermal,
+        thermodynamics,
     };
     use crate::thermal::ftlm;
 
@@ -305,7 +306,7 @@ mod tests {
             "the heat capacity: {}",
             found.heat[0].mean
         );
-        close(
+        assert_close(
             found.energy[0].mean,
             trace - beta * variance,
             "the energy at zero inverse temperature",
@@ -315,12 +316,12 @@ mod tests {
         let weights: Vec<f64> = e.iter().map(|x| (-beta * (x - e[0])).exp()).collect();
         let z: f64 = weights.iter().sum();
         let energy = weights.iter().zip(&e).map(|(w, x)| w * x).sum::<f64>() / z;
-        close(
+        assert_close(
             found.energy[0].mean,
             energy,
             "the energy against the dense one",
         );
-        close(found.partition[0].mean, z, "the partition function");
+        assert_close(found.partition[0].mean, z, "the partition function");
         for error in [
             found.partition[0].error,
             found.energy[0].error,
@@ -420,22 +421,22 @@ mod tests {
                 .expect("canonical_tpq");
             let exact = thermal(&h, &space, beta);
             let partition = (exact.ln_partition_function() + beta * exact.energy_min()).exp();
-            close(found.partition[0].mean, partition, "the partition function");
-            close(found.energy[0].mean, exact.energy(), "the energy");
-            close(
+            assert_close(found.partition[0].mean, partition, "the partition function");
+            assert_close(found.energy[0].mean, exact.energy(), "the energy");
+            assert_close(
                 found.free[0].mean,
                 exact.free_energy().expect("free"),
                 "the free energy",
             );
-            close(found.entropy[0].mean, exact.entropy(), "the entropy");
-            close(
+            assert_close(found.entropy[0].mean, exact.entropy(), "the entropy");
+            assert_close(
                 found.heat[0].mean,
                 exact.heat_capacity(),
                 "the heat capacity",
             );
             let (_, _, _, values) = thermodynamics(&h, &observables, &space, &whole, beta);
             for (o, &value) in values.iter().enumerate() {
-                close(found.observables[0][o].mean, value, "the observable {o}");
+                assert_close(found.observables[0][o].mean, value, "the observable {o}");
             }
             let errors = [
                 found.partition[0].error,
@@ -483,12 +484,12 @@ mod tests {
         for (k, &beta) in betas.iter().enumerate() {
             let state = &found.states[k];
             let norm = overlap(&state.vector, &state.vector).re.sqrt();
-            close(norm, 1.0, "the norm of the kept state");
-            close(state.shift, e[0], "the shift of the kept state");
+            assert_close(norm, 1.0, "the norm of the kept state");
+            assert_close(state.shift, e[0], "the shift of the kept state");
             let mut psi = propagated(&e, &v, beta, e[0], &start);
             slice_normalize(&mut psi);
             for (a, &b) in state.vector.iter().zip(&psi) {
-                close(
+                assert_close(
                     (*a - b).abs_sqr().sqrt(),
                     0.0,
                     "a component of the kept state",
@@ -528,7 +529,7 @@ mod tests {
         )
         .expect("canonical_tpq");
         assert!(plain.states.is_empty());
-        close(
+        assert_close(
             plain.energy[0].mean,
             found.energy[0].mean,
             "the energy without a kept state",
@@ -584,20 +585,20 @@ mod tests {
             let u = (rows[0][1] + rows[1][1]) / (rows[0][0] + rows[1][0]);
             let second = (rows[0][2] + rows[1][2]) / (rows[0][0] + rows[1][0]);
             let value = (rows[0][3] + rows[1][3]) / (rows[0][0] + rows[1][0]);
-            close(found.partition[k].mean, z, "the partition function");
-            close(found.energy[k].mean, u, "the energy");
-            close(
+            assert_close(found.partition[k].mean, z, "the partition function");
+            assert_close(found.energy[k].mean, u, "the energy");
+            assert_close(
                 found.heat[k].mean,
                 beta * beta * (second - u * u),
                 "the heat capacity",
             );
-            close(found.free[k].mean, e_0 - z.ln() / beta, "the free energy");
-            close(
+            assert_close(found.free[k].mean, e_0 - z.ln() / beta, "the free energy");
+            assert_close(
                 found.entropy[k].mean,
                 z.ln() + beta * (u - e_0),
                 "the entropy",
             );
-            close(found.observables[k][0].mean, value, "the observable");
+            assert_close(found.observables[k][0].mean, value, "the observable");
             // the estimates from either start vector alone
             let alone = |row: &[f64; 4]| {
                 let z = dim as f64 * row[0];
@@ -606,17 +607,17 @@ mod tests {
             };
             let (first, second) = (alone(&rows[0]), alone(&rows[1]));
             let half = |x: f64, y: f64| (x - y).abs() / 2.0;
-            close(
+            assert_close(
                 found.partition[k].error,
                 half(first.0, second.0),
                 "the error of the partition function",
             );
-            close(
+            assert_close(
                 found.energy[k].error,
                 half(first.1, second.1),
                 "the error of the energy",
             );
-            close(
+            assert_close(
                 found.entropy[k].error,
                 half(first.2, second.2),
                 "the error of the entropy",

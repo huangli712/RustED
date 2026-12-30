@@ -258,7 +258,9 @@ mod tests {
     use crate::thermal::ftlm::call::DISPATCHED;
 
     use crate::dense::eigh;
-    use crate::testing::{close_loosely, fock_blocks, hermitian_action, hubbard, table_bytes};
+    use crate::testing::{
+        assert_close_loosely, fock_blocks, hermitian_action, hubbard, table_bytes,
+    };
 
     /// The tail is the dense mass above the thresholds: exact with the
     /// unit basis vectors, within four standard errors with random starts
@@ -315,7 +317,7 @@ mod tests {
             },
         )
         .expect("tail");
-        close_loosely(exact.mean, expected, "the tail");
+        assert_close_loosely(exact.mean, expected, "the tail");
         assert_eq!(exact.error, 0.0);
         let sampled = ftlm_tail(
             &h,
