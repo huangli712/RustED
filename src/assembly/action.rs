@@ -513,7 +513,7 @@ mod tests {
 
     use crate::blocks::{Parity, Projection, ProjectionRepr};
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
-    use crate::models::Heisenberg;
+    use crate::models::{Heisenberg, Model};
     use crate::operators::{Elem, Term};
     use crate::symmetry::Z2;
     use crate::symmetry::{DihedralGroup, SymmetryMethod, Translation};
@@ -530,7 +530,7 @@ mod tests {
         action_within, applied, assert_vectors_close, dense_block, general_action,
         hermitian_action, hubbard, hubbard_ring, mixed_with_boson, mixed_with_boson_operator,
         random, ring_current, ring_particle_hole, ring_symmetries, ring_translation, sector_of_two,
-        spin_exchange, structured,
+        structured,
     };
 
     /// The action of `expr` on the projected `block`, structured or of a
@@ -1474,5 +1474,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// `S^+_0 S^-_1 + S^-_0 S^+_1` between the first two sites of a Hubbard
+    /// `model` as fermion bilinears, `S^+_i = c^dag_{i up} c_{i down}`:
+    /// Hermitian, not invariant under the translation.
+    fn spin_exchange(model: &Model) -> Expr {
+        let up = |site| model.mode(site, Spin::Up);
+        let down = |site| model.mode(site, Spin::Down);
+        Expr::from_terms(vec![
+            Term::new(
+                Complex::ONE,
+                vec![
+                    Elem::Create(up(0)),
+                    Elem::Annihilate(down(0)),
+                    Elem::Create(down(1)),
+                    Elem::Annihilate(up(1)),
+                ],
+            ),
+            Term::new(
+                Complex::ONE,
+                vec![
+                    Elem::Create(down(0)),
+                    Elem::Annihilate(up(0)),
+                    Elem::Create(up(1)),
+                    Elem::Annihilate(down(1)),
+                ],
+            ),
+        ])
     }
 }

@@ -138,6 +138,7 @@ mod tests {
 
     use fir::rng::Xorshift64;
 
+    use crate::assembly::Action;
     use crate::hilbert::{Charge, Factor, FactorId, Space, Spin};
     use crate::operators::{Elem, Expr, Term};
 
@@ -147,7 +148,7 @@ mod tests {
     use crate::models::hubbard_chain;
 
     use crate::testing::{
-        applied, assert_agree, assert_vectors_close, dense_block, fock_blocks, hubbard,
+        action_within, applied, assert_vectors_close, dense_block, fock_blocks, hubbard,
         mixed_with_boson, mixed_with_boson_operator, random,
     };
 
@@ -277,6 +278,20 @@ mod tests {
                 .expect("action");
                 assert_vectors_close(&action.apply(&x).expect("apply"), &expected);
             }
+        }
+    }
+
+    /// Both representations of the Hermitian `expr` on the `sector`
+    /// multiply a pseudo-random vector as the dense block does.
+    fn assert_agree(space: &Space, expr: &Expr, sector: &Sector, seed: u64) {
+        let x = random(sector.len(), &mut Xorshift64::new(seed));
+        let expected = applied(&dense_block(space, expr, sector), &x);
+        for table in [true, false] {
+            let action =
+                action_within(space, expr, sector, true, DENSE_BUDGET, DENSE_BUDGET, table)
+                    .expect("action");
+            assert_eq!(matches!(action, Action::Table { .. }), table);
+            assert_vectors_close(&action.apply(&x).expect("apply"), &expected);
         }
     }
 }

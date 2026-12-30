@@ -140,13 +140,30 @@ mod tests {
 
     use std::sync::Arc;
 
+    use fir::testing::is_close_complex;
+
     use crate::blocks::Projection;
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::operators::{Coef, Elem, Term};
     use crate::sparse::CsrExt;
 
     use crate::operators::hermitian_pair;
-    use crate::testing::{assert_close, hubbard};
+    use crate::testing::hubbard;
+
+    /// Assert two matrices agree entry by entry.
+    fn assert_close(a: &DenseMat, b: &DenseMat, tol: f64) {
+        assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
+        for i in 0..a.nrows() {
+            for j in 0..a.ncols() {
+                assert!(
+                    is_close_complex(a.get(i, j), b.get(i, j), tol, 0.0),
+                    "({i}, {j}): {} vs {}",
+                    a.get(i, j),
+                    b.get(i, j)
+                );
+            }
+        }
+    }
 
     /// Space of `n` spin-up fermions.
     fn fermions(n: usize) -> (Space, Vec<FactorId>) {

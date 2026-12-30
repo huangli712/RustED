@@ -203,7 +203,7 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::symmetry::connected_components;
-    use crate::testing::{action_within, spin_up_fermions};
+    use crate::testing::{action_within, modes};
 
     /// Space of `n` spin-up fermions.
     fn fermions(n: usize) -> (Space, Vec<FactorId>) {
@@ -421,7 +421,7 @@ mod tests {
     /// 2x2 matrix, and `c_0 + c_0^dag` leaves it twice.
     #[test]
     fn the_constrained_space_of_two_modes() {
-        let space = spin_up_fermions(2);
+        let space = modes(2).0;
         let (a, b) = (FactorId::new(0), FactorId::new(1));
         let sector = Sector::from_states(&space, vec![0b01, 0b10]).expect("sector");
         assert_eq!(sector.states(), [0b01, 0b10]);
@@ -550,7 +550,7 @@ mod tests {
     /// rejected.
     #[test]
     fn leaking_counts_what_survives_the_sum() {
-        let space = spin_up_fermions(2);
+        let space = modes(2).0;
         let (a, b) = (FactorId::new(0), FactorId::new(1));
         let sector = Sector::from_states(&space, vec![0b01, 0b10]).expect("sector");
         assert_eq!(leaking(&space, &sector, &[]).expect("leaking"), 0);
