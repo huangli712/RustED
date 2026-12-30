@@ -164,6 +164,7 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<DynamicalSpectrum, Error
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::parallel::Shard;
 
@@ -175,7 +176,7 @@ mod tests {
     use crate::krylov::EigensolverOpts;
     use crate::lineshape::Broadening;
 
-    use super::super::thermal::{dynamics_thermal, dynamics_thermal_part};
+    use crate::dynamics::thermal::{dynamics_thermal, dynamics_thermal_part};
     use crate::dynamics::{dynamics_low, dynamics_zero};
     use crate::testing::{chain, splus, sz};
 
@@ -431,7 +432,7 @@ mod tests {
         let (first, second) = (part(0), part(1));
         dynamics_merge(&[first.clone(), second.clone()]).expect("merge");
         refused(
-            dynamics_merge(std::slice::from_ref(&first)),
+            dynamics_merge(from_ref(&first)),
             "dynamics_merge: the start vectors are not all here: the block 0 misses 2 of its 4 \
              start vectors, the numbers [1, 3]",
         );

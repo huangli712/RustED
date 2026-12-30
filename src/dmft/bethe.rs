@@ -166,6 +166,8 @@ fn distance(a: &[DenseMat], b: &[DenseMat]) -> f64 {
 mod tests {
     use super::*;
 
+    use std::f64::consts::PI;
+
     use fir::math::iomega;
 
     use crate::dense::MatrixExt;
@@ -316,7 +318,7 @@ mod tests {
         let target = [weight.scaled(Complex::ONE / Complex::new(-1.0, 1.0))];
         let input = ImpurityInput {
             grid: &[0.0],
-            beta: std::f64::consts::PI,
+            beta: PI,
             omega: &[0.4],
             eta: 0.25,
             ..input(&space, &ids, &target)
@@ -458,7 +460,7 @@ mod tests {
         let (space, ids, delta) = start(1);
         let input = ImpurityInput {
             grid: &[0.0],
-            beta: std::f64::consts::PI,
+            beta: PI,
             ..input(&space, &ids, &delta)
         };
         let opts = DmftOpts {

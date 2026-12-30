@@ -6,6 +6,7 @@
 //
 
 use std::borrow::Cow;
+
 use std::mem::size_of;
 
 use fir::complex::Complex;
@@ -302,6 +303,8 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
+    use std::slice::from_ref;
+
     use fir::rng::{Rng, Xorshift64};
 
     use fir::linalg::slice_norm;
@@ -320,7 +323,9 @@ mod tests {
     use crate::entanglement::von_neumann_entropy;
     use crate::models::{hubbard_dimer, hubbard_lattice};
     use crate::operators::constant;
-    use crate::testing::{column_matrix, fermions, fock_blocks, hubbard, matrices_close, modes, ring_translation};
+    use crate::testing::{
+        column_matrix, fermions, fock_blocks, hubbard, matrices_close, modes, ring_translation,
+    };
 
     /// A pseudo-random vector of the unit norm.
     fn drawn(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
@@ -620,7 +625,7 @@ mod tests {
         let spectrum = diagonalize(
             &Expr::default(),
             &space,
-            std::slice::from_ref(&basis),
+            from_ref(&basis),
             &DiagonalizationOpts::default(),
         )
         .expect("spectrum");

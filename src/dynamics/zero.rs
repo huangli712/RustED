@@ -161,6 +161,8 @@ pub fn dynamics_zero(
 mod tests {
     use super::*;
 
+    use std::time::Instant;
+
     use std::f64::consts::PI;
 
     use fir::linalg::slice_dotc;
@@ -784,7 +786,7 @@ mod tests {
             budget: 4 << 30,
             ..DynamicsZeroOpts::default()
         };
-        let began = std::time::Instant::now();
+        let began = Instant::now();
         let found =
             dynamics_zero(h, space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
         println!(
