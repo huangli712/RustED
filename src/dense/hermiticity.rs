@@ -192,7 +192,8 @@ mod tests {
     /// its magnitude, and the violation stays relative to the norm also
     /// when the squares of the entries would overflow.
     #[test]
-    fn an_imaginary_diagonal_entry_is_a_violation_of_twice_its_magnitude_and_the_violation_stays_relative_to_the_norm() {
+    fn an_imaginary_diagonal_entry_is_a_violation_of_twice_its_magnitude_and_the_violation_stays_relative_to_the_norm()
+     {
         let mut a = DenseMat::zeros(2);
         a.set(0, 0, Complex::new(0.0, 0.5));
         a.set(1, 1, Complex::ONE);

@@ -540,7 +540,9 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
             .map(|targets| {
                 targets
                     .iter()
-                    .map(|&target| dense_bytes(diag.blocks()[target].basis.len(), block.basis.len(), 1))
+                    .map(|&target| {
+                        dense_bytes(diag.blocks()[target].basis.len(), block.basis.len(), 1)
+                    })
                     .collect()
             })
             .collect();
@@ -643,7 +645,8 @@ mod tests {
     /// Two modes with an imaginary hopping: the off-diagonal Green's
     /// function is complex and `rho = -G(beta)` is Hermitian.
     #[test]
-    fn with_an_imaginary_hopping_the_off_diagonal_greens_function_is_complex_and_rho_is_hermitian() {
+    fn with_an_imaginary_hopping_the_off_diagonal_greens_function_is_complex_and_rho_is_hermitian()
+    {
         let ids = [FactorId::new(0), FactorId::new(1)];
         let space = Space::new(vec![
             Factor::Fermion {
@@ -1120,7 +1123,8 @@ mod tests {
     /// `-mu` and the addition pole `U - mu`, each with half of the
     /// degenerate ground-state weight.
     #[test]
-    fn the_spectral_function_of_the_hubbard_atom_integrates_to_the_anticommutator_and_peaks_at_the_removal_and_addition_poles() {
+    fn the_spectral_function_of_the_hubbard_atom_integrates_to_the_anticommutator_and_peaks_at_the_removal_and_addition_poles()
+     {
         let (u, mu, beta) = (1.7, 0.6, 40.0);
         let (space, h) = hubbard(1, 0.0, u, mu);
         let state = thermal(&h, &space, beta);

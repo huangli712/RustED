@@ -550,7 +550,8 @@ mod tests {
     /// The sum and the difference are element by element, the finiteness
     /// that of every element; shapes that differ are a programming error.
     #[test]
-    fn the_sum_and_the_difference_are_element_by_element_and_the_finiteness_that_of_every_element() {
+    fn the_sum_and_the_difference_are_element_by_element_and_the_finiteness_that_of_every_element()
+    {
         let a = DenseMat::from_vec(1, 2, vec![Complex::new(1.0, 1.0), Complex::from(2.0)]);
         let b = DenseMat::from_vec(1, 2, vec![Complex::new(0.5, -1.0), Complex::from(-1.0)]);
         assert_eq!(

@@ -1664,7 +1664,9 @@ mod tests {
             err.to_string(),
             "invalid input: FloquetGreen::retarded: eta must be finite and positive, got 0"
         );
-        let err = green.occupation_at(0, green.n_steps()).expect_err("no step");
+        let err = green
+            .occupation_at(0, green.n_steps())
+            .expect_err("no step");
         assert!(
             err.to_string().starts_with(
                 "invalid input: FloquetGreen::occupation_at: the step 10 is not one of the 10 of the period"

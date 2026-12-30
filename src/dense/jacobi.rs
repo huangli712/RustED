@@ -204,7 +204,8 @@ mod tests {
     /// A real symmetric matrix with a degenerate pair: `A v = w v`,
     /// `v^T v = 1` and the degenerate value twice.
     #[test]
-    fn a_real_symmetric_matrix_with_a_degenerate_pair_gives_its_eigenvector_and_the_degenerate_value_twice() {
+    fn a_real_symmetric_matrix_with_a_degenerate_pair_gives_its_eigenvector_and_the_degenerate_value_twice()
+     {
         let mut rng = Xorshift64::new(5);
         let mut a = hermitian(6, true, &mut rng);
         for k in 1..6 {

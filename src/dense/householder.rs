@@ -652,7 +652,8 @@ mod tests {
     /// The traces of the first four powers equal the power sums of the
     /// eigenvalues, for both solvers.
     #[test]
-    fn the_traces_of_the_first_four_powers_equal_the_power_sums_of_the_eigenvalues_for_both_solvers() {
+    fn the_traces_of_the_first_four_powers_equal_the_power_sums_of_the_eigenvalues_for_both_solvers()
+     {
         let mut rng = Xorshift64::new(41);
         for (real, solve) in [(true, eigh_real as Solver), (false, eigh_complex as Solver)] {
             let a = hermitian(30, real, &mut rng).scaled(Complex::from(1.0 / 3.0));

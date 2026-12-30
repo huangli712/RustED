@@ -438,7 +438,8 @@ mod tests {
     /// budget below their size refuses the matrix, and the default
     /// budget admits the complex matrices of the orders 4900 and 5000.
     #[test]
-    fn a_budget_below_their_size_refuses_the_matrix_and_the_default_admits_the_orders_4900_and_5000() {
+    fn a_budget_below_their_size_refuses_the_matrix_and_the_default_admits_the_orders_4900_and_5000()
+     {
         let mut rng = Xorshift64::new(5);
         let a = hermitian(8, false, &mut rng);
         let requested = EIGH_COPIES * 64 * size_of::<Complex>();
