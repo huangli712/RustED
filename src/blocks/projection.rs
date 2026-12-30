@@ -369,7 +369,7 @@ mod tests {
     use crate::blocks::{Orbit, Parity};
     use crate::hilbert::{Charge, Factor, Space};
 
-    use crate::testing::{images, three};
+    use crate::testing::{images, modes};
 
     /// The orbit of the single particle of three spinless fermions, of
     /// the period three and the stabilizer sign `+1`, under a
@@ -395,7 +395,7 @@ mod tests {
     /// transform.
     #[test]
     fn the_kinds_are_compared_apart() {
-        let all = Sector::new(&three(), &[]).expect("sector");
+        let all = Sector::new(&modes(3).0, &[]).expect("sector");
         for parity in [Parity::Even, Parity::Odd] {
             let basis = images(&all, parity);
             let dense = Projection::new(all.clone(), basis.to_dense(all.len())).expect("dense");
@@ -433,7 +433,7 @@ mod tests {
             assert_eq!(structured.held_states(), held);
             assert_eq!(structured.clone().into_dense().expect("dense"), dense);
         }
-        let one = Sector::new(&three(), &[Charge::NFermion(1)]).expect("sector");
+        let one = Sector::new(&modes(3).0, &[Charge::NFermion(1)]).expect("sector");
         let basis = particle(&one, 3, 1);
         let dense = Projection::new(one.clone(), basis.to_dense(one.len())).expect("dense");
         let structured = Projection::structured(
@@ -457,7 +457,7 @@ mod tests {
     /// `transform` and `materialize` generate it once.
     #[test]
     fn nothing_generates_the_dense_form_but_asking_for_it() {
-        let all = Sector::new(&three(), &[]).expect("sector");
+        let all = Sector::new(&modes(3).0, &[]).expect("sector");
         let projection = Projection::structured(
             all.clone(),
             ProjectionRepr::Images(Box::new(images(&all, Parity::Even))),
@@ -535,7 +535,7 @@ mod tests {
     /// is empty.
     #[test]
     fn an_empty_projection_holds_nothing() {
-        let one = Sector::new(&three(), &[Charge::NFermion(3)]).expect("sector");
+        let one = Sector::new(&modes(3).0, &[Charge::NFermion(3)]).expect("sector");
         assert_eq!(one.len(), 1);
         // the single fixed state is of the even eigenspace: the odd one
         // is empty
@@ -548,7 +548,7 @@ mod tests {
             Projection::structured(one.clone(), ProjectionRepr::Orbits(Box::new(orbits))).kind,
             ProjectionRepr::Empty
         ));
-        let void = Sector::new(&three(), &[Charge::NFermion(4)]).expect("sector");
+        let void = Sector::new(&modes(3).0, &[Charge::NFermion(4)]).expect("sector");
         assert!(void.is_empty());
         assert!(matches!(
             Projection::identity(void).kind,
@@ -586,7 +586,7 @@ mod tests {
         // the comparisons and the text
         assert_eq!(empty, Projection::empty(one.clone()));
         assert_ne!(empty, Projection::identity(one.clone()));
-        let all = Sector::new(&three(), &[]).expect("sector");
+        let all = Sector::new(&modes(3).0, &[]).expect("sector");
         assert_ne!(Projection::empty(all), empty);
         assert!(format!("{empty:?}").contains("empty"));
     }
@@ -596,13 +596,13 @@ mod tests {
     /// empty projection is the one a symmetry gives, not a constructor's.
     #[test]
     fn new_refuses_a_transform_of_another_sector() {
-        let all = Sector::new(&three(), &[]).expect("sector");
+        let all = Sector::new(&modes(3).0, &[]).expect("sector");
         let none = Projection::new(all.clone(), DenseMat::identity(2)).expect_err("rows");
         assert!(
             none.to_string()
                 .contains("the transform has 2 rows, the sector has 8 states")
         );
-        let void = Sector::new(&three(), &[Charge::NFermion(4)]).expect("sector");
+        let void = Sector::new(&modes(3).0, &[Charge::NFermion(4)]).expect("sector");
         let none = Projection::new(void, DenseMat::identity(2)).expect_err("no state");
         assert!(
             none.to_string()

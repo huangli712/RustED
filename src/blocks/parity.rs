@@ -293,7 +293,7 @@ pub(crate) fn dense_of_columns(rows: usize, columns: &[Vec<(usize, Complex)>]) -
 mod tests {
     use super::*;
 
-    use crate::testing::{images, three};
+    use crate::testing::{images, modes};
 
     /// An image basis is refused when its data is not canonical: an
     /// `image` that is not an involution, phases that are not exactly
@@ -301,7 +301,7 @@ mod tests {
     /// that is not the number of states, an index outside the sector.
     #[test]
     fn bad_images_are_refused() {
-        let all = Sector::new(&three(), &[]).expect("sector");
+        let all = Sector::new(&modes(3).0, &[]).expect("sector");
         let good = images(&all, Parity::Even);
         let refused =
             |image: Vec<usize>, phase: Vec<Complex>, fragment: &str| match ParityBasis::new(

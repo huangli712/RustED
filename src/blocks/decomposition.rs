@@ -157,11 +157,11 @@ mod tests {
 
     use crate::blocks::{BlockLayout, Parity, Projection};
 
-    use crate::testing::{images, three};
+    use crate::testing::{images, modes};
 
     #[test]
     fn complementary_structured_blocks_share_their_parent_without_materializing() {
-        let space = three();
+        let space = modes(3).0;
         let sector = Sector::new(&space, &[]).expect("sector");
         let blocks = [Parity::Even, Parity::Odd].map(|parity| {
             BlockBasis::Projected(Projection::structured(

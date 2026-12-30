@@ -480,11 +480,11 @@ mod tests {
     use crate::blocks::Projection;
     use crate::hilbert::Sector;
 
-    use crate::testing::{random, spin_up_fermions};
+    use crate::testing::{modes, random};
 
     #[test]
     fn fock_vectors_are_unchanged_and_dimensions_are_checked() {
-        let sector = Sector::new(&spin_up_fermions(2), &[]).expect("sector");
+        let sector = Sector::new(&modes(2).0, &[]).expect("sector");
         let basis = BlockBasis::Fock(sector);
         let x = random(basis.len(), &mut Xorshift64::new(19));
         assert_eq!(basis.lift(&x).expect("lift"), x);
