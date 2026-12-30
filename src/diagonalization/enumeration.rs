@@ -126,7 +126,7 @@ impl ThermalSpectrum {
     /// Returns the errors of `Expr::transitions`: among others
     /// `Error::InvalidInput` for an operator that leaves a block.
     pub fn expectation(&self, op: &Expr) -> Result<Complex, Error> {
-        self.expectation_as(op, true)
+        self.expectation_with_table(op, true)
     }
 
     /// `expectation` with the transition-table representation refused
@@ -134,7 +134,7 @@ impl ThermalSpectrum {
     ///
     /// # Errors
     /// Returns the errors of `expectation`.
-    pub(super) fn expectation_as(&self, op: &Expr, table: bool) -> Result<Complex, Error> {
+    pub(super) fn expectation_with_table(&self, op: &Expr, table: bool) -> Result<Complex, Error> {
         let mut sum = Complex::ZERO;
         for block in &self.blocks {
             if block.evals.is_empty() {

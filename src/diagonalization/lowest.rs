@@ -134,7 +134,7 @@ impl PartialSpectrum {
     /// the errors of `Expr::transitions`: among others
     /// `Error::InvalidInput` for an operator that leaves a block.
     pub fn expectation(&self, level: &GroundSubspace, op: &Expr) -> Result<Complex, Error> {
-        self.expectation_as(level, op, true)
+        self.expectation_with_table(level, op, true)
     }
 
     /// `expectation` with the transition-table representation refused
@@ -142,7 +142,7 @@ impl PartialSpectrum {
     ///
     /// # Errors
     /// Returns the errors of `expectation`.
-    pub(super) fn expectation_as(
+    pub(super) fn expectation_with_table(
         &self,
         level: &GroundSubspace,
         op: &Expr,
@@ -565,10 +565,12 @@ mod tests {
         let level = table.ground_level(&h, 1e-8).expect("level");
         for op in [&density, &current] {
             let x = table.expectation(&level, op).expect("table");
-            let y = table.expectation_as(&level, op, false).expect("rows");
+            let y = table
+                .expectation_with_table(&level, op, false)
+                .expect("rows");
             assert!((x - y).abs() <= 1e-12, "{x} against {y}");
             let x = heat_table.expectation(op).expect("table");
-            let y = heat_table.expectation_as(op, false).expect("rows");
+            let y = heat_table.expectation_with_table(op, false).expect("rows");
             assert!((x - y).abs() <= 1e-12, "{x} against {y}");
         }
 
@@ -582,7 +584,7 @@ mod tests {
             ));
             let spectrum = lowest(&h, &space, &blocks, plan, table).expect("spectrum");
             assert!(matches!(
-                spectrum.expectation_as(&level, &lifting, table),
+                spectrum.expectation_with_table(&level, &lifting, table),
                 Err(Error::InvalidInput(_))
             ));
             assert!(matches!(

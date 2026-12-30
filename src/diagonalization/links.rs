@@ -327,7 +327,7 @@ mod tests {
 
     use crate::diagonalization::full::diagonalize;
     use crate::testing::{
-        atom, hubbard, mixed_blocks, number_blocks, number_sum, random_eigenbases, sample_ops,
+        atom, hubbard, mixed_blocks, number_blocks, number_sum, random_eigenbases, sample_operators,
     };
 
     /// `coef` times the product of the number operators of `modes`.
@@ -385,7 +385,7 @@ mod tests {
 
     /// `connect` is `dense_links` from every block, bit for bit.
     fn assert_connect_is_dense(diag: &Diagonalized) {
-        let ops = sample_ops();
+        let ops = sample_operators();
         for op in &ops {
             for source in 0..diag.blocks.len() {
                 let expected = dense_links(diag, op, source);
@@ -470,7 +470,7 @@ mod tests {
 
     /// `cross` is `dense_cross` from every block, within `1e-13`.
     fn assert_cross_is_dense(a: &Diagonalized, b: &Diagonalized) {
-        for op in sample_ops() {
+        for op in sample_operators() {
             for source in 0..a.blocks.len() {
                 let expected = dense_cross(a, b, &op, source);
                 let found = a.cross(b, &op, source, 0.0).expect("cross");
@@ -518,7 +518,7 @@ mod tests {
         let a = random_eigenbases(&space, number_blocks(&space, 4), &mut rng);
         let b = random_eigenbases(&space, number_blocks(&space, 4), &mut rng);
         let c = random_eigenbases(&other, number_blocks(&other, 6), &mut rng);
-        let op = &sample_ops()[4];
+        let op = &sample_operators()[4];
         let refused = |found: Result<Vec<(usize, DenseMat)>, Error>| {
             matches!(found, Err(Error::InvalidInput(_)))
         };

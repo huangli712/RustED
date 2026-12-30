@@ -208,7 +208,7 @@ impl Projection {
             return Ok(matrix);
         }
         if matches!(self.kind, ProjectionRepr::Empty) {
-            return Err(without_column("materialize"));
+            return Err(no_column("materialize"));
         }
         if let Some(matrix) = self.dense.get() {
             return Ok(matrix);
@@ -279,7 +279,7 @@ impl Projection {
             ProjectionRepr::Orbits(basis) => basis.to_dense(rows),
             ProjectionRepr::Orbits2(basis) => basis.to_dense(rows),
             ProjectionRepr::Images(basis) => basis.to_dense(rows),
-            ProjectionRepr::Empty => return Err(without_column("into_dense")),
+            ProjectionRepr::Empty => return Err(no_column("into_dense")),
         })
     }
 }
@@ -355,7 +355,7 @@ impl PartialEq for Projection {
 
 /// The error of the dense form of an empty projection, for the `method`
 /// of `Projection` that was asked for it.
-fn without_column(method: &str) -> Error {
+fn no_column(method: &str) -> Error {
     Error::InvalidInput(format!(
         "Projection::{method}: the projection holds no column"
     ))

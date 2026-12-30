@@ -288,7 +288,9 @@ mod tests {
 
     use crate::hilbert::Sector;
 
-    use crate::testing::{hubbard, mixed_blocks, number_blocks, random_eigenbases, sample_ops};
+    use crate::testing::{
+        hubbard, mixed_blocks, number_blocks, random_eigenbases, sample_operators,
+    };
 
     /// `diagonal_of_rotated` is the diagonal of `rotated`, bit for bit,
     /// `None` where `rotated` gives `None`: single ladder operators, a
@@ -302,7 +304,7 @@ mod tests {
         let projected = mixed_blocks(&space, &mut rng);
         for blocks in [number_blocks(&space, 6), projected] {
             let diag = random_eigenbases(&space, blocks, &mut rng);
-            for op in sample_ops() {
+            for op in sample_operators() {
                 for b in 0..diag.blocks.len() {
                     for c in 0..diag.blocks.len() {
                         let diagonal = diag.diagonal_of_rotated(&op, b, c, 0.0);
@@ -351,7 +353,7 @@ mod tests {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
         let mut rng = Xorshift64::new(2026_1205);
         let diag = random_eigenbases(&space, mixed_blocks(&space, &mut rng), &mut rng);
-        let ops = sample_ops();
+        let ops = sample_operators();
         for op in &ops {
             for source in 0..diag.blocks.len() {
                 for target in 0..diag.blocks.len() {
