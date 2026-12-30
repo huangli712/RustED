@@ -329,7 +329,7 @@ impl CoulombTensor {
 mod tests {
     use super::*;
 
-    use super::super::slater::{ShellPair, SlaterShell, SlaterShells};
+    use crate::atomic::slater::{ShellPair, SlaterShell, SlaterShells};
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::models::Kanamori;
     use crate::operators::Expr;

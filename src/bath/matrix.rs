@@ -378,6 +378,8 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use std::slice::from_ref;
+
     use fir::math::linspace;
 
     use crate::dense::MatrixExt;
@@ -483,11 +485,7 @@ mod tests {
         );
         for (b, weight) in couplings.iter().zip(&exact) {
             let product = b.matmul(&b.adjoint());
-            assert!(matrices_agree(
-                &[product],
-                std::slice::from_ref(weight),
-                1e-14
-            ));
+            assert!(matrices_agree(&[product], from_ref(weight), 1e-14));
         }
         let not_hermitian = DenseMat::from_vec(
             2,

@@ -6,6 +6,8 @@
 //           precomputed transition table
 //
 
+use std::iter::repeat_n;
+
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
@@ -108,16 +110,16 @@ fn steps(space: &Space, col: State, row: State) -> Vec<Elem> {
         let chain = match space.stored(slot) {
             Factor::Fermion { .. } | Factor::Boson { .. } => {
                 if to > from {
-                    std::iter::repeat_n(Elem::Create(id), count)
+                    repeat_n(Elem::Create(id), count)
                 } else {
-                    std::iter::repeat_n(Elem::Annihilate(id), count)
+                    repeat_n(Elem::Annihilate(id), count)
                 }
             }
             Factor::Spin { .. } => {
                 if to > from {
-                    std::iter::repeat_n(Elem::Splus(id), count)
+                    repeat_n(Elem::Splus(id), count)
                 } else {
-                    std::iter::repeat_n(Elem::Sminus(id), count)
+                    repeat_n(Elem::Sminus(id), count)
                 }
             }
         };

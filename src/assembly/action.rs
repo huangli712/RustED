@@ -505,6 +505,8 @@ mod tests {
 
     use std::time::Instant;
 
+    use std::ptr::eq;
+
     use fir::rng::{Rng, Xorshift64};
 
     use fir::sys::peak_rss_kib;
@@ -1010,7 +1012,7 @@ mod tests {
             for (x, y) in first.iter().zip(&expected) {
                 assert!((x - y).abs() <= 1e-12 * (1.0 + y.abs()), "{x} against {y}");
             }
-            assert!(std::ptr::eq(first, action.diagonal()));
+            assert!(eq(first, action.diagonal()));
         }
     }
 

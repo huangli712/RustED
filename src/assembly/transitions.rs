@@ -434,7 +434,7 @@ mod tests {
             vec![Elem::Create(b), Elem::Annihilate(a)],
         );
         assert_eq!(
-            leaking(&space, &sector, std::slice::from_ref(&hop)).expect("leaking"),
+            leaking(&space, &sector, from_ref(&hop)).expect("leaking"),
             0
         );
 
@@ -468,7 +468,7 @@ mod tests {
         // an imported block maps nothing outside its sector
         let imported = Expr::from_dense_matrix(&space, &sector, &dense).expect("import");
         assert_eq!(
-            leaking(&space, &sector, std::slice::from_ref(&imported)).expect("leaking"),
+            leaking(&space, &sector, from_ref(&imported)).expect("leaking"),
             0
         );
 
@@ -557,17 +557,17 @@ mod tests {
         let create = Expr::new(Complex::ONE, vec![Elem::Create(a)]);
         let pinned = Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Number(b)]);
         assert_eq!(
-            leaking(&space, &sector, std::slice::from_ref(&create)).expect("leaking"),
+            leaking(&space, &sector, from_ref(&create)).expect("leaking"),
             1
         );
         assert_eq!(
-            leaking(&space, &sector, std::slice::from_ref(&pinned)).expect("leaking"),
+            leaking(&space, &sector, from_ref(&pinned)).expect("leaking"),
             1
         );
         let cancel = create.clone() - pinned.clone();
         assert_eq!(cancel.n_terms(), 2);
         assert_eq!(
-            leaking(&space, &sector, std::slice::from_ref(&cancel)).expect("leaking"),
+            leaking(&space, &sector, from_ref(&cancel)).expect("leaking"),
             0
         );
         let negated = pinned.scale(Complex::from(-1.0));
