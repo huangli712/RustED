@@ -159,7 +159,7 @@ impl Eigenpairs {
     }
 
     /// The same pairs with the number of products replaced by `products`.
-    pub(super) fn counted(self, products: usize) -> Eigenpairs {
+    pub(super) fn with_products(self, products: usize) -> Eigenpairs {
         Eigenpairs {
             eigenvalues: self.eigenvalues,
             eigenvectors: self.eigenvectors,

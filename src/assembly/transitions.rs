@@ -245,7 +245,8 @@ mod tests {
     /// Hermitian, holds the non-zeros counted by hand, and its memory
     /// is the entries plus the row pointers.
     #[test]
-    fn the_sparse_matrix_of_the_half_filled_10_site_hubbard_chain_comes_from_the_transition_table_alone() {
+    fn the_sparse_matrix_of_the_half_filled_10_site_hubbard_chain_comes_from_the_transition_table_alone()
+     {
         let model = hubbard_chain(10, 1.0, 4.0, 0.0).expect("model");
         let sector =
             Sector::new(&model.space, &[Charge::NUp(5), Charge::NDown(5)]).expect("sector");

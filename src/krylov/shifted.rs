@@ -17,7 +17,7 @@ use crate::krylov::arnoldi::Arnoldi;
 use crate::budget::VECTOR_BUDGET;
 use crate::krylov::workspace::START;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::krylov::arnoldi::arnoldi;
 use crate::krylov::product::{check_space, check_start, image};
 use crate::krylov::workspace::vector_bytes;
@@ -191,7 +191,7 @@ where
 fn bytes(m: usize, shifts: usize, dim: usize) -> usize {
     vector_bytes(dim)
         .saturating_mul(m.saturating_add(2).saturating_add(shifts.saturating_mul(3)))
-        .saturating_add(dense(m, m, 3))
+        .saturating_add(dense_bytes(m, m, 3))
 }
 
 #[cfg(test)]

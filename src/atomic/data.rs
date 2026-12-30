@@ -352,7 +352,7 @@ mod tests {
 
     /// The records the plan named, read from the files of EDRIXS.
     #[test]
-    fn the_records_of_the_files() {
+    fn the_records_the_plan_named_are_read_from_the_files_of_edrixs() {
         let ni = configuration_of("Ni", "3d8").expect("Ni 3d8");
         assert_eq!(ni.element, "Ni");
         assert_eq!(ni.key, "3d8");
@@ -400,7 +400,7 @@ mod tests {
 
     /// The edges the plan named, and a merged edge in its two lines.
     #[test]
-    fn the_edges_of_the_files() {
+    fn the_edges_the_plan_named_come_from_the_files_a_merged_edge_in_its_two_lines() {
         assert_eq!(edge("Ni", "L3").expect("Ni L3"), (852.7, 0.55));
         assert_eq!(edge("Ni", "L2").expect("Ni L2"), (870.0, 1.4));
         assert_eq!(edge("Ce", "L3").expect("Ce L3"), (5723.0, 3.48));

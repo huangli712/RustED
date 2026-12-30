@@ -202,7 +202,7 @@ mod tests {
     /// real axis, and the spectral measure weighs the eigenvalues by
     /// `|b|^2 |<e_1, v_i>|^2`, of sum `|b|^2`.
     #[test]
-    fn the_first_column_and_the_spectral_measure() {
+    fn first_column_solves_the_shifted_system_and_the_spectral_measure_weighs_the_eigenvalues() {
         let mut rng = Xorshift64::new(43);
         let jacobi = jacobi(7, &mut rng);
         let matrix = jacobi.matrix();

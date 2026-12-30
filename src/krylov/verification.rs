@@ -100,7 +100,7 @@ pub(super) fn verified<S>(
     } else {
         main.found
     };
-    Ok(found.counted(main.tally.products + verification.tally.products))
+    Ok(found.with_products(main.tally.products + verification.tally.products))
 }
 
 /// Note a start vector generated for a verification search; nothing

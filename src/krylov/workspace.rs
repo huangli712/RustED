@@ -11,7 +11,7 @@ use crate::error::Error;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-use crate::budget::{dense, uncountable};
+use crate::budget::{dense_bytes, uncountable};
 
 /// The number of Krylov vectors a resolvent basis starts with, doubled
 /// until every shift is certified.
@@ -30,7 +30,7 @@ pub(super) fn vector_bytes(dim: usize) -> usize {
 /// Returns `Error::CapacityExceeded` with the bytes of the small problem
 /// against the dense budget.
 pub(crate) fn small_problem(krylov: usize) -> Result<usize, Error> {
-    let small = dense(krylov, krylov, EIGH_COPIES + 1);
+    let small = dense_bytes(krylov, krylov, EIGH_COPIES + 1);
     if small > DENSE_BUDGET {
         return Err(Error::CapacityExceeded {
             requested: small,

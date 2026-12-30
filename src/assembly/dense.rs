@@ -450,7 +450,8 @@ mod tests {
     /// Hermitian pair with time-dependent coefficients assembles to a
     /// Hermitian block.
     #[test]
-    fn the_dense_block_of_a_table_equals_the_assembled_block_and_a_hermitian_pair_assembles_to_a_hermitian_block() {
+    fn the_dense_block_of_a_table_equals_the_assembled_block_and_a_hermitian_pair_assembles_to_a_hermitian_block()
+     {
         let (space, ids) = fermions(4);
         let sector = sector(&space, 2);
         let term = Term {

@@ -70,13 +70,13 @@ pub(super) fn retained(m: usize, n_eigen: usize) -> usize {
     (2 * n_eigen + 2).min(m / 2)
 }
 
-/// Reject an empty space and unusable options: the `caller` names the
+/// Refuse an empty space and unusable options: the `caller` names the
 /// entry of the search in the errors.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty space and for an option
 /// that cannot be used.
-pub(super) fn validate(dim: usize, opts: &EigensolverOpts, caller: &str) -> Result<(), Error> {
+pub(super) fn check(dim: usize, opts: &EigensolverOpts, caller: &str) -> Result<(), Error> {
     let refuse = |what: String| Error::InvalidInput(format!("{caller}: {what}"));
     check_space(caller, dim)?;
     if opts.n_eigen == 0 || opts.n_eigen > dim {
@@ -187,7 +187,8 @@ mod tests {
     /// holds; a budget that holds none is refused with the bytes of the
     /// smallest one beside those held.
     #[test]
-    fn the_capacity_of_a_pass() {
+    fn the_capacity_of_a_pass_is_the_size_asked_for_or_the_largest_restarting_basis_the_budget_holds()
+     {
         let opts = EigensolverOpts {
             n_eigen: 2,
             max_basis: 10,

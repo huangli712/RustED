@@ -22,9 +22,9 @@ use crate::krylov::verification::{PassResult, Tally};
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 use crate::krylov::eigensolver::{MIN_KRYLOV, SEED};
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::dense::eigh;
-use crate::krylov::admission::{admit, complement, retained, validate};
+use crate::krylov::admission::{admit, check, complement, retained};
 use crate::krylov::product::image;
 use crate::krylov::verification::verified;
 use crate::vector::project;
@@ -108,7 +108,7 @@ impl Search<'_> {
         let mut renew = false;
         loop {
             let k = subspace.len();
-            ensure(dense(k, k, EIGH_COPIES + 1), DENSE_BUDGET)?;
+            ensure(dense_bytes(k, k, EIGH_COPIES + 1), DENSE_BUDGET)?;
             let (thetas, y) = eigh(&subspace.projection())?;
             let want = k.min(opts.n_eigen);
             // the wanted pairs with their exact residuals, one formed
@@ -393,7 +393,7 @@ pub(super) fn deflated<F>(
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
-    validate(dim, opts, "davidson")?;
+    check(dim, opts, "davidson")?;
     let effective = complement(dim, opts, deflate, "davidson")?;
     if diagonal.len() != dim {
         return Err(Error::InvalidInput(format!(
@@ -611,7 +611,7 @@ mod tests {
     use crate::models::{hubbard_chain, hubbard_cluster, kanamori_cluster};
     use crate::testing::{
         assert_lowest, dense_lowest, diagonal_of, diagonal_of_sparse, diagonal_product, hermitian,
-        product_by, sparse, supported, trap,
+        product_by, sparse, supported_vector, trap,
     };
 
     /// A diagonal operator near the trapped model with an off-diagonal
@@ -698,7 +698,8 @@ mod tests {
     /// triangular rings from a search deflated by the first vector: the
     /// dense eigenvalues within `1e-9`.
     #[test]
-    fn the_hubbard_blocks() {
+    fn the_lowest_eigenpairs_of_hubbard_blocks_and_degenerate_rings_are_the_dense_ones_within_1e_9()
+    {
         let tol = 1e-10;
         let model = hubbard_chain(6, 1.0, 4.0, 2.0).expect("model");
         let sector =
@@ -796,7 +797,7 @@ mod tests {
         );
         for seed in [11u64, 22, 33] {
             let opts = EigensolverOpts {
-                start: Some(supported(dim, 8, seed)),
+                start: Some(supported_vector(dim, 8, seed)),
                 ..opts.clone()
             };
             forget_passes();
@@ -860,7 +861,7 @@ mod tests {
             n_eigen: 1,
             davidson_block_size: 1,
             budget: 22 * dim * size_of::<Complex>(),
-            start: Some(supported(dim, 12, 7)),
+            start: Some(supported_vector(dim, 12, 7)),
             ..Default::default()
         };
         forget_passes();
@@ -1116,7 +1117,7 @@ mod tests {
     /// A space of one state, and a space smaller than the eigenpairs and
     /// their block, work with the default budget.
     #[test]
-    fn the_smallest_spaces() {
+    fn a_space_of_one_state_and_a_space_smaller_than_the_eigenpairs_work_with_the_default_budget() {
         let one = [3.0];
         let opts = EigensolverOpts::default();
         let found = davidson(
@@ -1189,7 +1190,7 @@ mod tests {
     /// `capacity_with_restart` gives the largest subspace whose restart fits
     /// the capacity.
     #[test]
-    fn the_capacity_tables() {
+    fn capacity_with_restart_gives_the_largest_subspace_whose_restart_fits_the_capacity() {
         for (cap, n_eigen, expected) in [
             (0usize, 1usize, 0usize),
             (4, 1, 0),
@@ -1262,7 +1263,8 @@ mod tests {
     /// `Sz = 1/2`: four pairs from the start vector of the seed 11, the
     /// dense eigenvalues within `1e-9` and those of the Lanczos search.
     #[test]
-    fn the_kanamori_block() {
+    fn the_kanamori_atom_block_gives_the_dense_eigenvalues_within_1e_9_from_the_start_vector_of_the_seed_11()
+     {
         let csr = kanamori();
         let dim = csr.nrows();
         let expected = dense_lowest(&csr.to_dense(), 4);
@@ -1299,7 +1301,7 @@ mod tests {
     /// vector, a product of another length, a diagonal that is not
     /// finite.
     #[test]
-    fn refusals() {
+    fn a_diagonal_of_another_length_a_block_of_no_vector_and_a_non_finite_diagonal_are_refused() {
         let a = hermitian(4, true, &mut Xorshift64::new(1));
         let diagonal = diagonal_of(&a);
         let message = |found: Result<Eigenpairs, Error>| match found {

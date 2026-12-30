@@ -112,11 +112,11 @@ fn by_series(m: usize, theta_max: f64, a: f64, b: f64, h: f64) -> f64 {
     }
     let x = b * theta_max;
     let ceiling = h * theta_max;
-    if weak(x) || weak(ceiling) {
+    if unusable(x) || unusable(ceiling) {
         return h;
     }
     let mut term = (m as f64 * x.ln() - ln_factorial(m)).exp();
-    if weak(term) {
+    if unusable(term) {
         return h;
     }
     let mut sum = 0.0;
@@ -130,7 +130,7 @@ fn by_series(m: usize, theta_max: f64, a: f64, b: f64, h: f64) -> f64 {
             -(j as f64 * (-h / b).ln_1p()).exp_m1()
         };
         let part = term * bracket;
-        if weak(part) {
+        if unusable(part) {
             return h;
         }
         sum += part;
@@ -146,7 +146,7 @@ fn by_series(m: usize, theta_max: f64, a: f64, b: f64, h: f64) -> f64 {
         // every term to come is below this many times the last one
         let ratio = x / ((j + 1) as f64 * bracket);
         let threshold = f64::EPSILON * sum;
-        if ratio < 1.0 && !weak(next) && !weak(threshold) && next <= threshold {
+        if ratio < 1.0 && !unusable(next) && !unusable(threshold) && next <= threshold {
             let rest = next / (1.0 - ratio);
             let rounding = 64.0 * f64::EPSILON * sum * count as f64;
             return (sum + rounding + rest) / theta_max;
@@ -155,7 +155,7 @@ fn by_series(m: usize, theta_max: f64, a: f64, b: f64, h: f64) -> f64 {
             return h;
         }
         term = next;
-        if weak(term) {
+        if unusable(term) {
             return h;
         }
         j += 1;
@@ -163,7 +163,7 @@ fn by_series(m: usize, theta_max: f64, a: f64, b: f64, h: f64) -> f64 {
 }
 
 /// A number the series cannot work with: zero, subnormal or not finite.
-fn weak(x: f64) -> bool {
+fn unusable(x: f64) -> bool {
     x == 0.0 || x.is_subnormal() || !x.is_finite()
 }
 

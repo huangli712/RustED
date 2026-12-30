@@ -22,7 +22,7 @@ use crate::krylov::eigensolver::{MIN_KRYLOV, SEED};
 use crate::krylov::tridiagonal::{BREAKDOWN, DEFLATED};
 
 use crate::dense::eigh;
-use crate::krylov::admission::{admit, complement, retained, validate};
+use crate::krylov::admission::{admit, check, complement, retained};
 use crate::krylov::product::image;
 use crate::krylov::ritz::{eigen_pair_is_exact, projection, ritz, ritz_vector, true_residual};
 use crate::krylov::verification::verified;
@@ -196,7 +196,7 @@ impl Search<'_> {
                     && worst <= opts.tolerance
                     && (depth >= MIN_KRYLOV || k >= effective)
                 {
-                    return Ok(found.counted(session.tally.products));
+                    return Ok(found.with_products(session.tally.products));
                 }
             }
             if k == max_basis {
@@ -441,7 +441,7 @@ pub(super) fn deflated<F>(
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
-    validate(dim, opts, "lanczos")?;
+    check(dim, opts, "lanczos")?;
     let effective = complement(dim, opts, deflate, "lanczos")?;
     let search = Search {
         dim,
@@ -584,7 +584,9 @@ mod tests {
     use crate::krylov::verification::{forget_passes, passes_run, verification_starts};
 
     use crate::models::{hubbard_chain, hubbard_cluster};
-    use crate::testing::{diagonal_product, hermitian, product_by, product_with, supported, trap};
+    use crate::testing::{
+        diagonal_product, hermitian, product_by, product_with, supported_vector, trap,
+    };
 
     /// The certification of a run that did not restart pairs the product
     /// with its Ritz vector component by component: a product of another
@@ -821,7 +823,7 @@ mod tests {
     /// The lowest five eigenpairs of Hubbard blocks held in a sparse
     /// matrix are the dense ones, within `1e-12`.
     #[test]
-    fn hubbard_blocks() {
+    fn the_lowest_five_eigenpairs_of_sparse_hubbard_blocks_are_the_dense_ones_within_1e_12() {
         for (sites, n) in [(4usize, 2usize), (6, 2)] {
             let model = hubbard_chain(sites, 1.0, 4.0, 0.0).expect("model");
             let sector =
@@ -849,7 +851,7 @@ mod tests {
     /// subspace (the eigenvalue 3) does not pass for the lowest
     /// eigenpair of the whole space.
     #[test]
-    fn restarts_after_an_invariant_subspace() {
+    fn a_start_vector_in_a_small_invariant_subspace_exhausts_it_and_a_fresh_direction_is_started() {
         let diagonal = [3.0, 5.0, 1.0, 7.0, 0.5, 2.0, 9.0, 4.0, 4.5, 6.0, 8.0, 3.5];
         let dim = diagonal.len();
         let matvec = |x: &[Complex]| {
@@ -909,10 +911,10 @@ mod tests {
         assert!((lowest - level).abs() < 1e-10, "{lowest}");
     }
 
-    /// Unusable options are rejected, and a Krylov dimension too small
+    /// Unusable options are refused, and a Krylov dimension too small
     /// to resolve the eigenpairs is reported as not converged.
     #[test]
-    fn rejects_invalid_options_and_reports_stagnation() {
+    fn unusable_options_are_refused_and_stagnation_is_reported() {
         let mut rng = Xorshift64::new(5);
         let a = hermitian(30, false, &mut rng);
         let matvec = product_by(&a);
@@ -1249,7 +1251,7 @@ mod tests {
     /// rule leaves a basis of one vector, below the smallest one. A space
     /// smaller than that smallest basis works with the default budget.
     #[test]
-    fn the_smallest_spaces_and_the_first_boundary() {
+    fn a_space_of_one_state_works_with_five_vectors_and_is_refused_with_four() {
         let one = |x: &[Complex]| Ok(vec![Complex::from(2.0) * x[0]]);
         let opts = EigensolverOpts {
             n_eigen: 1,
@@ -1459,7 +1461,7 @@ mod tests {
         let matvec = product_by(&a);
         let opts = EigensolverOpts {
             n_eigen: 1,
-            start: Some(supported(dim, 8, 7)),
+            start: Some(supported_vector(dim, 8, 7)),
             budget: 13 * dim * size_of::<Complex>(),
             ..Default::default()
         };
@@ -1494,7 +1496,7 @@ mod tests {
         };
         for seed in [11u64, 22, 33] {
             let opts = EigensolverOpts {
-                start: Some(supported(dim, 8, seed)),
+                start: Some(supported_vector(dim, 8, seed)),
                 ..opts.clone()
             };
             forget();
@@ -1533,7 +1535,8 @@ mod tests {
     /// `[-1, 2]`, the verification search with eight gives the second
     /// lowest level, `[-1, 1]` is returned.
     #[test]
-    fn two_pairs_of_a_trapped_start() {
+    fn a_trapped_start_gives_minus_1_and_2_on_the_main_basis_and_minus_1_and_1_with_the_verification_search()
+     {
         let mut diagonal = vec![-1.0, 1.0, 2.0, 2.9, 3.0, 3.5, 4.0, 4.5, 10.0, 11.5, 13.0];
         diagonal.extend((0..19).map(|k| 14.5 + 1.5 * k as f64));
         let dim = diagonal.len();
@@ -1797,7 +1800,7 @@ mod tests {
     /// capacity, and the first rule applies up to the capacity that
     /// holds the Krylov dimension asked for with its check.
     #[test]
-    fn the_budget_capacity_tables() {
+    fn capacity_with_restart_gives_the_largest_basis_whose_restart_fits_the_capacity() {
         for (cap, n_eigen, expected) in [
             (0usize, 1usize, 0usize),
             (3, 1, 0),
