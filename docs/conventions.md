@@ -4529,6 +4529,21 @@ the output of every command are those of before.
    `density_couplings`.
  * `K_IN`, the direction of the incident photon, lives in `light.rs`.
 
+### Single-word file names (2026-12-30)
+
+The last four files named with two words took one word each; no public
+path, no test and no output changed.
+
+ * `blocks/orbit_2d.rs` joined `orbit.rs`: the orbits under a
+   translation and under two commuting ones live together, the types
+   keeping their names.
+ * `operators/one_body.rs` joined `expr.rs`, the file of the type
+   `from_one_body` is defined on; the `Result` of `std::fmt` is
+   imported there as `FmtResult`, as in `blocks/transform.rs`.
+ * `models/spin_boson.rs` is `boson.rs` and `xray/core_hole.rs` is
+   `hole.rs`; `models::SpinBoson`, `models::spin_boson_model` and the
+   paths within `xray` are those of before.
+
 ### Diagonalization (2026-12-30)
 
 These replacements have no compatibility aliases. `Diagonalized::targets`
