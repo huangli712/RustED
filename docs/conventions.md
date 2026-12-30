@@ -4544,6 +4544,45 @@ path, no test and no output changed.
    `hole.rs`; `models::SpinBoson`, `models::spin_boson_model` and the
    paths within `xray` are those of before.
 
+### Test helpers (2026-12-30)
+
+`src/testing/` was read once more by topic; no test was added, removed
+or renamed, and nothing outside the tests changed.
+
+ * The files are `space.rs` (the spaces and their sectors), `blocks.rs`
+   (the Fock and projected blocks: `blocks`, `fock_blocks`,
+   `number_blocks`, `mixed_blocks`, `structured`, `sharded_chain`,
+   `multiplets_of`), `operators.rs` (the operators and what is done with
+   a dense matrix, `pair`, `c`, `cd` and `eigen` included), `models.rs`
+   (the model Hamiltonians), `symmetry.rs` (`ring_symmetries`,
+   `ring_particle_hole`, `ring_translation`, `translations`, `images`),
+   `reference.rs` (the explicit reference computations, with
+   `ordered_diagonal` and `dense_rixs`), `states.rs` (the spectra and
+   the thermal states), `close.rs` (the closeness checks and the
+   assertions, with `agree_within`, `agree_lowest`, `assert_lowest` and
+   `distinct`), `actions.rs`, `fixtures.rs` and `replay.rs`. A file
+   uses the files before it, `space.rs` first; `reference.rs` no longer
+   imports `states.rs`.
+ * The helpers a single test module used live in that module, private:
+   `action_of_matrix` in `thermal/ftlm/block.rs`, `assert_agree` in
+   `assembly/rows.rs`, `assert_close` in `assembly/dense.rs`,
+   `spin_exchange` in `assembly/action.rs`, `spectral` in
+   `krylov/arnoldi.rs`, `adjoint` and `product` in `xray/transition.rs`,
+   `real_parts` and `imaginary_parts` (before `real` and `imaginary`)
+   in `xray/geometry.rs`, `curves_agree` in `xray/rixs.rs`, `table` in
+   `xray/xps.rs`, `text` in `greens/contour.rs`, `flux_ring`, `pairs`,
+   `reversal` and `sector` in `symmetry/reversal.rs`, `matrix_star` and
+   `rotated` in `bath/matrix.rs`, `star` and `reproduces` in
+   `bath/chain.rs`. `empty_level`, `product_with` and `distinct` stay
+   shared: each is the twin of the helper beside it.
+ * Renamed, without alias: `states::dense` is `thermodynamics`,
+   `states::whole` is `whole_matrix(expr, space)`; `table_bytes` and
+   `dense_spectrum` take the operator before the space, as `eigen` and
+   `thermal` do (`dense_block` keeps the space first). Deleted:
+   `spin_up_fermions` and `three` (`modes(n).0`), `block_spectrum`
+   (`spectrum(model, blocks)`), `symmetries_of`
+   (`ring_symmetries(model, sites)`).
+
 ### Diagonalization (2026-12-30)
 
 These replacements have no compatibility aliases. `Diagonalized::targets`
