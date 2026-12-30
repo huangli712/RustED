@@ -188,17 +188,17 @@ mod tests {
     use crate::hilbert::Spin;
 
     use crate::models::hubbard_chain;
-    use crate::testing::{mixed, space, spin_up_fermions};
+    use crate::testing::{mixed, modes, space};
 
     /// Identical bits can stand for a fermion or a local spin. A new
     /// space with the same factors, on the other hand, is compatible.
     #[test]
     fn sector_identity_includes_the_factor_layout() {
-        let fermion = spin_up_fermions(1);
+        let fermion = modes(1).0;
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("spin");
         let original = Sector::new(&fermion, &[]).expect("sector");
         let other = Sector::new(&spin, &[]).expect("spin sector");
-        let rebuilt = Sector::from_states(&spin_up_fermions(1), vec![1, 0]).expect("states");
+        let rebuilt = Sector::from_states(&modes(1).0, vec![1, 0]).expect("states");
         assert_eq!(original.states(), other.states());
         assert_eq!(original, rebuilt);
         assert_ne!(original, other);
@@ -209,7 +209,7 @@ mod tests {
     /// occupation beyond `n_max` are rejected.
     #[test]
     fn from_states_sorts_and_validates() {
-        let three = spin_up_fermions(3);
+        let three = modes(3).0;
         let sector = Sector::from_states(&three, vec![0b100, 0b001, 0b010]).expect("sector");
         let listed = Sector::new(&three, &[Charge::NFermion(1)]).expect("sector");
         assert_eq!(sector.states(), listed.states());
@@ -251,10 +251,17 @@ mod tests {
                 hubbard_chain(6, 1.0, 4.0, 2.0).expect("chain").space,
                 vec![Charge::NUp(3), Charge::NDown(3)],
             ),
-            (spin_up_fermions(8), vec![Charge::NFermion(4)]),
+            (modes(8).0, vec![Charge::NFermion(4)]),
             (mixed(4, 4, 0), vec![Charge::NFermion(3), Charge::NUp(2)]),
             (mixed(3, 2, 1), vec![Charge::NUp(2), Charge::Sz2(0)]),
         ]
+    }
+
+    /// The storage slot whose occupation field starts at `bit`.
+    fn slot_of(space: &Space, bit: u32) -> usize {
+        (0..space.n_factors())
+            .find(|slot| space.offset(*slot) == bit)
+            .expect("a bit of the space")
     }
 
     /// Every state of a ranked sector is found at its position from its
@@ -289,13 +296,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// The storage slot whose occupation field starts at `bit`.
-    fn slot_of(space: &Space, bit: u32) -> usize {
-        (0..space.n_factors())
-            .find(|slot| space.offset(*slot) == bit)
-            .expect("a bit of the space")
     }
 
     /// Sectors with a boson of any number of levels, with a spin above
@@ -333,7 +333,7 @@ mod tests {
             ),
             (mixed(4, 4, 0), vec![Charge::NFermion(4)]),
             (mixed(2, 2, 1), vec![Charge::NUp(1)]),
-            (spin_up_fermions(4), vec![]),
+            (modes(4).0, vec![]),
         ];
         for (space, charges) in cases {
             let sector = Sector::new(&space, &charges).expect("sector");
@@ -348,7 +348,7 @@ mod tests {
     /// and find their states by the binary search.
     #[test]
     fn the_sectors_of_a_list_of_states_have_no_table() {
-        let space = spin_up_fermions(4);
+        let space = modes(4).0;
         let listed = Sector::from_states(&space, vec![0b0101, 0b1010]).expect("sector");
         assert!(listed.ranking.is_none());
         for (i, &s) in listed.states().iter().enumerate() {

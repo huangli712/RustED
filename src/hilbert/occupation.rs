@@ -162,13 +162,25 @@ mod tests {
 
     use crate::hilbert::{Sector, Spin};
 
-    use crate::testing::spin_up_fermions;
+    use crate::testing::modes;
+
+    /// A single group at zero and at its full occupation is the vacuum
+    /// and the full band.
+    #[test]
+    fn a_single_group_gives_the_vacuum_and_the_full_band() {
+        let space = modes(4).0;
+        let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
+        let vacuum = Sector::from_occupations(&space, &[(&ids[..], 0)]).expect("vacuum");
+        assert_eq!(vacuum.states(), &[0]);
+        let full = Sector::from_occupations(&space, &[(&ids[..], 4)]).expect("full");
+        assert_eq!(full.states(), &[0b1111]);
+    }
 
     /// The sector of given occupations is the set of the states carrying
     /// them, ascending, and its size the product of the binomials.
     #[test]
     fn occupations_select_the_states_with_those_occupations() {
-        let space = spin_up_fermions(7);
+        let space = modes(7).0;
         let ids: Vec<FactorId> = (0..7).map(FactorId::new).collect();
         let groups = [(&ids[..3], 2), (&ids[3..6], 1), (&ids[6..], 1)];
         let sector = Sector::from_occupations(&space, &groups).expect("sector");
@@ -192,23 +204,11 @@ mod tests {
         assert_eq!(sector.states(), expected.as_slice());
     }
 
-    /// A single group at zero and at its full occupation is the vacuum
-    /// and the full band.
-    #[test]
-    fn a_single_group_gives_the_vacuum_and_the_full_band() {
-        let space = spin_up_fermions(4);
-        let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
-        let vacuum = Sector::from_occupations(&space, &[(&ids[..], 0)]).expect("vacuum");
-        assert_eq!(vacuum.states(), &[0]);
-        let full = Sector::from_occupations(&space, &[(&ids[..], 4)]).expect("full");
-        assert_eq!(full.states(), &[0b1111]);
-    }
-
     /// A fermion in no group or in two, a number beyond its group, a
     /// mode outside the space and a boson in a group are refused.
     #[test]
     fn occupations_must_cover_the_space_once() {
-        let space = spin_up_fermions(4);
+        let space = modes(4).0;
         let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
         let refused = |groups: &[(&[FactorId], usize)]| {
             matches!(
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn occupations_beyond_the_budget_are_refused() {
         let ids: Vec<FactorId> = (0..60).map(FactorId::new).collect();
-        let space = spin_up_fermions(60);
+        let space = modes(60).0;
         let err =
             Sector::from_occupations(&space, &[(&ids[..], 30)]).expect_err("beyond the budget");
         assert!(
