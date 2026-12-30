@@ -12,13 +12,24 @@ use fir::linalg::DenseMat;
 
 use fir::math::iomega;
 
-use crate::bath::chain::ChainBath;
 use crate::dense::MatrixExt;
 use crate::error::Error;
 
-use crate::bath::chain::fit_matsubara;
-use crate::bath::discretize::{check_grid, relative_weight};
+use crate::dense::HERMITICITY_TOLERANCE;
+
+use crate::bath::chain::measure_matsubara;
+use crate::bath::measure::{check_grid, relative_weight};
 use crate::dense::eigh;
+
+/// The smallest eigenvalue of a weight below `-INDEFINITE` times one plus
+/// the largest magnitude of the bath: the weight is not positive
+/// semidefinite, an eigenvalue that little below zero being the roundoff
+/// of the eigensolver.
+const INDEFINITE: f64 = 1e-12;
+
+/// An eigenvalue of a weight above `KEPT` times the largest eigenvalue of
+/// the weight gets a fermion: the smaller ones are zero within roundoff.
+const KEPT: f64 = 1e-13;
 
 /// The star bath of a hybridization function with off-diagonal elements,
 /// `Delta(z) = sum_k W_k / (z - eps_k)`, with Hermitian positive
@@ -37,14 +48,16 @@ pub struct MatrixStarBath {
 }
 
 impl MatrixStarBath {
-    /// What is wrong with the bath when its parts do not belong together.
+    /// What is wrong with the bath when its parts do not belong together,
+    /// the weights Hermitian by construction: `from_star` refuses the
+    /// others before taking their Hermitian part.
     fn problem(&self) -> Result<(), String> {
         if self.energies.is_empty() {
-            return Err("MatrixStarBath: a bath without a level".to_owned());
+            return Err("a bath without a level".to_owned());
         }
         if self.weights.len() != self.energies.len() {
             return Err(format!(
-                "MatrixStarBath: {} weights for {} levels",
+                "{} weights for {} levels",
                 self.weights.len(),
                 self.energies.len()
             ));
@@ -56,7 +69,7 @@ impl MatrixStarBath {
             .any(|w| w.nrows() != order || w.ncols() != order)
         {
             return Err(format!(
-                "MatrixStarBath: the weights are square matrices of the order {order}"
+                "the weights are square matrices of the order {order}"
             ));
         }
         let largest = self
@@ -69,31 +82,21 @@ impl MatrixStarBath {
             || !self.residual.is_finite()
             || self.residual < 0.0
         {
-            return Err(
-                "MatrixStarBath: an element is not finite or the residual is negative".to_owned(),
-            );
+            return Err("an element is not finite or the residual is negative".to_owned());
         }
         for (before, after) in self.energies.windows(2).map(|pair| (pair[0], pair[1])) {
             if before >= after {
-                return Err("MatrixStarBath: the energies are ascending and distinct".to_owned());
+                return Err("the energies are ascending and distinct".to_owned());
             }
         }
         for weight in &self.weights {
             if weight.as_slice().iter().any(|z| !z.is_finite()) {
-                return Err("MatrixStarBath: an element of a weight is not finite".to_owned());
-            }
-            for a in 0..order {
-                for b in 0..order {
-                    if (weight.get(a, b) - weight.get(b, a).conj()).abs() > 1e-12 * (1.0 + largest)
-                    {
-                        return Err("MatrixStarBath: a weight is not Hermitian".to_owned());
-                    }
-                }
+                return Err("an element of a weight is not finite".to_owned());
             }
             let (eigenvalues, _) =
                 eigh(&weight.hermitian_part()).map_err(|error| error.to_string())?;
-            if eigenvalues[0] < -1e-12 * (1.0 + largest) {
-                return Err("MatrixStarBath: a weight is not positive semidefinite".to_owned());
+            if eigenvalues[0] < -INDEFINITE * (1.0 + largest) {
+                return Err("a weight is not positive semidefinite".to_owned());
             }
         }
         Ok(())
@@ -148,7 +151,8 @@ impl MatrixStarBath {
             }
             if (0..order).any(|a| {
                 (a..order).any(|b| {
-                    (weight.get(a, b) - weight.get(b, a).conj()).abs() > 1e-12 * (1.0 + largest)
+                    (weight.get(a, b) - weight.get(b, a).conj()).abs()
+                        > HERMITICITY_TOLERANCE * (1.0 + largest)
                 })
             }) {
                 return Err(Error::InvalidInput(
@@ -198,7 +202,7 @@ impl MatrixStarBath {
                 let (eigenvalues, vectors) = eigh(&weight.hermitian_part())?;
                 let largest = eigenvalues[order - 1].max(0.0);
                 let kept: Vec<usize> = (0..order)
-                    .filter(|&a| eigenvalues[a] > 1e-13 * largest)
+                    .filter(|&a| eigenvalues[a] > KEPT * largest)
                     .collect();
                 if kept.is_empty() {
                     return Err(Error::InvalidInput(format!(
@@ -216,6 +220,33 @@ impl MatrixStarBath {
             })
             .collect()
     }
+
+    /// The residual of the bath once its parts are checked to belong
+    /// together: at least one level, one weight per level, the weights
+    /// square matrices of the `order`, every value finite, the residual
+    /// finite and not negative. The baths of this module are so by
+    /// construction; a bath a solver assembles from the public fields is
+    /// checked here.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput`, named after the `caller`, for a
+    /// bath whose parts do not belong together.
+    pub(crate) fn checked_residual(&self, caller: &str, order: usize) -> Result<f64, Error> {
+        if !self.residual.is_finite()
+            || self.residual < 0.0
+            || self.energies.is_empty()
+            || self.energies.len() != self.weights.len()
+            || self.energies.iter().any(|x| !x.is_finite())
+            || self.weights.iter().any(|weight| {
+                weight.nrows() != order || weight.ncols() != order || !weight.is_finite()
+            })
+        {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: invalid matrix bath dimensions, values or fit residual"
+            )));
+        }
+        Ok(self.residual)
+    }
 }
 
 /// The matrix star bath of the hybridization function given on the
@@ -223,21 +254,20 @@ impl MatrixStarBath {
 /// `Delta(i omega_n) = sum_k W_k / (i omega_n - eps_k)`: the eigenvectors
 /// of the spectral weight of the data summed over the frequencies give
 /// a basis common to the levels, the diagonal of the data in that basis
-/// is the positive measure of `fit_matsubara` on the `grid`, channel by
-/// channel, and the weights of a level are those weights carried back
-/// to the basis of the modes, Hermitian positive semidefinite. The
-/// measure is exact for weights with common eigenvectors; otherwise
-/// the part of the data off that diagonal is left out, and
-/// `MatrixStarBath::residual`, the root mean square relative distance of the
-/// measure to the data, tells how much.
+/// is the positive measure on the `grid` of a fit channel by channel,
+/// and the weights of a level are those weights carried back to the
+/// basis of the modes, Hermitian positive semidefinite. The measure is
+/// exact for weights with common eigenvectors; otherwise the part of
+/// the data off that diagonal is left out, and `MatrixStarBath::residual`,
+/// the root mean square relative distance of the measure to the data,
+/// tells how much.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a grid that is not finite,
 /// increasing and not empty, for a `beta` that is not finite and
 /// positive and for data that are not finite, not empty and not square
-/// matrices of one order, the errors of `fit_matsubara` for a channel
-/// that is not a positive measure on the grid, and the errors of
-/// `eigh`.
+/// matrices of one order or not a positive measure on the grid in a
+/// channel, and the errors of `eigh`.
 pub fn fit_matrix_matsubara(
     beta: f64,
     delta: &[DenseMat],
@@ -285,9 +315,9 @@ pub fn fit_matrix_matsubara(
             }
         }
     }
-    let (_, vectors) = eigh(&source)?;
+    let (_, vectors) = eigh(&source.hermitian_part())?;
     // the diagonal of the data in the basis of the channels
-    let channels: Vec<Option<ChainBath>> = (0..order)
+    let channels: Vec<Option<Vec<f64>>> = (0..order)
         .map(|j| {
             let data: Vec<Complex> = delta
                 .iter()
@@ -306,14 +336,14 @@ pub fn fit_matrix_matsubara(
             if data.iter().all(|z| *z == Complex::ZERO) {
                 return Ok(None);
             }
-            fit_matsubara(beta, &data, grid).map(Some)
+            measure_matsubara(beta, &data, grid).map(|(weights, _)| Some(weights))
         })
-        .collect::<Result<Vec<Option<ChainBath>>, Error>>()?;
+        .collect::<Result<_, _>>()?;
     let mut energies = Vec::new();
     let mut weights = Vec::new();
     for (k, &eps) in grid.iter().enumerate() {
         let diagonal: Vec<f64> = (0..order)
-            .map(|j| channels[j].as_ref().map_or(0.0, |bath| bath.weights[k]))
+            .map(|j| channels[j].as_ref().map_or(0.0, |fitted| fitted[k]))
             .collect();
         if diagonal.iter().all(|w| *w == 0.0) {
             continue;
@@ -382,12 +412,10 @@ mod tests {
 
     use fir::math::linspace;
 
-    use crate::dense::MatrixExt;
-
     use crate::testing::matrices_agree;
 
     /// The hybridization matrix `sum_k W_k / (z - eps_k)` of the `levels`.
-    pub(crate) fn matrix_star(levels: &[(f64, DenseMat)], z: Complex) -> DenseMat {
+    fn matrix_star(levels: &[(f64, DenseMat)], z: Complex) -> DenseMat {
         let order = levels[0].1.nrows();
         let mut out = DenseMat::zeros_shape(order, order);
         for &(eps, ref weight) in levels {
@@ -404,7 +432,7 @@ mod tests {
     /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
     /// basis of the modes, `U` the rotation of the cosine `cos` and the
     /// sine `sin`: not diagonal unless the weights of a level are equal.
-    pub(crate) fn rotated(levels: &[(f64, [f64; 2])], cos: f64, sin: f64) -> Vec<(f64, DenseMat)> {
+    fn rotated(levels: &[(f64, [f64; 2])], cos: f64, sin: f64) -> Vec<(f64, DenseMat)> {
         levels
             .iter()
             .map(|&(eps, w)| {

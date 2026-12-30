@@ -7,8 +7,8 @@
 //
 
 mod chain;
-mod discretize;
 mod matrix;
+mod measure;
 
 pub use chain::ChainBath;
 pub use matrix::MatrixStarBath;

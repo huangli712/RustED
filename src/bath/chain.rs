@@ -13,7 +13,7 @@ use fir::math::{iomega, max_abs_real};
 
 use crate::error::Error;
 
-use crate::bath::discretize::{check_grid, kernel, measure, relative_weight};
+use crate::bath::measure::{check_grid, kernel, measure, relative_weight};
 use crate::dense::non_negative_least_squares;
 
 /// A step of the Lanczos recursion ends when its off-diagonal falls
@@ -25,6 +25,11 @@ const BREAKDOWN: f64 = 1e-13;
 /// leftover of the roundoff of the solver and is dropped: it would only
 /// lengthen the chain.
 const DROPPED: f64 = 1e-13;
+
+/// A pivot of the continued fraction of `ChainBath::delta` at or below
+/// this fraction of the pivots and the hoppings met before it: `z` is a
+/// pole of the bath.
+const POLE: f64 = 1e-12;
 
 /// The chain bath of a discretized hybridization function
 /// `Delta(z) = sum_k w_k / (z - eps_k)`, a positive measure on a grid
@@ -72,7 +77,7 @@ impl ChainBath {
                 pivot -= coupling * coupling / pivots[k - 1];
             }
             reference = reference.max(coupling.abs()).max(pivot.abs());
-            if pivot.abs() <= 1e-12 * reference {
+            if pivot.abs() <= POLE * reference {
                 return Err(Error::InvalidInput(format!(
                     "ChainBath::delta: {z:?} is a pole of the bath"
                 )));
@@ -108,15 +113,69 @@ impl ChainBath {
 
     /// The chain of the star bath of the `levels` `(eps_k, w_k)`: the
     /// measure `sum_k w_k / (z - eps_k)` tridiagonalized, the levels
-    /// ascending, those of one energy merged. `ChainBath::residual` is zero:
-    /// nothing was fitted.
+    /// ascending, those of one energy merged and those without weight
+    /// left out. `ChainBath::residual` is zero: nothing was fitted.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an energy or a weight that is not
     /// finite, for a negative weight and for a measure without positive
     /// weight.
     pub fn from_star(levels: &[(f64, f64)]) -> Result<ChainBath, Error> {
-        chain(levels, 0.0)
+        let mut poles: Vec<(f64, f64)> = Vec::with_capacity(levels.len());
+        for &(eps, w) in levels {
+            if !eps.is_finite() || !w.is_finite() || w < 0.0 {
+                return Err(Error::InvalidInput(
+                    "bath: the levels are finite energies with finite, not negative weights"
+                        .to_owned(),
+                ));
+            }
+            if w == 0.0 {
+                continue;
+            }
+            match poles.iter_mut().find(|(found, _)| *found == eps) {
+                Some(pole) => pole.1 += w,
+                None => poles.push((eps, w)),
+            }
+        }
+        let weight: f64 = poles.iter().map(|pole| pole.1).sum();
+        if weight.is_nan() || weight <= 0.0 {
+            return Err(Error::InvalidInput(
+                "bath: the star bath has no positive weight".to_owned(),
+            ));
+        }
+        poles.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (grid, weights): (Vec<f64>, Vec<f64>) = poles.into_iter().unzip();
+        Ok(chain_of_measure(&grid, weights, 0.0))
+    }
+
+    /// The residual of the bath once its parts are checked to belong
+    /// together: the hoppings one less than the on-site energies, the
+    /// weights on the grid, every value finite, the residual finite and
+    /// not negative. The baths of this module are so by construction; a
+    /// bath a solver assembles from the public fields is checked here.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput`, named after the `caller`, for a
+    /// bath whose parts do not belong together.
+    pub(crate) fn checked_residual(&self, caller: &str) -> Result<f64, Error> {
+        if !self.residual.is_finite()
+            || self.residual < 0.0
+            || self.energies.len() != self.hoppings.len() + 1
+            || self.weights.len() != self.grid.len()
+            || !self.total_weight.is_finite()
+            || self
+                .energies
+                .iter()
+                .chain(&self.hoppings)
+                .chain(&self.grid)
+                .chain(&self.weights)
+                .any(|x| !x.is_finite())
+        {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: invalid chain dimensions, values or fit residual"
+            )));
+        }
+        Ok(self.residual)
     }
 }
 
@@ -159,83 +218,20 @@ fn jacobi_of_measure(grid: &[f64], weights: &[f64]) -> (Vec<f64>, Vec<f64>) {
     (diagonal, off)
 }
 
-/// The chain of the star bath of the `levels` `(eps_k, w_k)`, the
-/// measure `sum_k w_k / (z - eps_k)` tridiagonalized: the levels
-/// ascending, those of one energy merged, the levels without weight
-/// left out, and `ChainBath::residual` equal to `residual`.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for an energy or a weight that is not
-/// finite, for a negative weight and for a measure without positive
-/// weight.
-fn chain(levels: &[(f64, f64)], residual: f64) -> Result<ChainBath, Error> {
-    let mut poles: Vec<(f64, f64)> = Vec::with_capacity(levels.len());
-    for &(eps, w) in levels {
-        if !eps.is_finite() || !w.is_finite() || w < 0.0 {
-            return Err(Error::InvalidInput(
-                "bath: the levels are finite energies with finite, not negative weights".to_owned(),
-            ));
-        }
-        if w == 0.0 {
-            continue;
-        }
-        match poles.iter_mut().find(|(found, _)| *found == eps) {
-            Some(pole) => pole.1 += w,
-            None => poles.push((eps, w)),
-        }
-    }
-    let weight: f64 = poles.iter().map(|pole| pole.1).sum();
-    if weight.is_nan() || weight <= 0.0 {
-        return Err(Error::InvalidInput(
-            "bath: the star bath has no positive weight".to_owned(),
-        ));
-    }
-    poles.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (grid, weights): (Vec<f64>, Vec<f64>) = poles.into_iter().unzip();
-    let (energies, hoppings) = jacobi_of_measure(&grid, &weights);
-    Ok(ChainBath {
-        energies,
-        hoppings,
-        total_weight: weight,
-        weights,
-        grid,
-        residual,
-    })
-}
-
-/// The bath of the measure `weights` on the `grid`, of residual
-/// `residual`.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for a measure without positive weight.
-fn assemble(grid: &[f64], weights: Vec<f64>, residual: f64) -> Result<ChainBath, Error> {
-    let total: f64 = weights.iter().sum();
-    let weights: Vec<f64> = weights
-        .iter()
-        .map(|w| {
-            if *w > DROPPED * total {
-                w.max(0.0)
-            } else {
-                0.0
-            }
-        })
-        .collect();
+/// The chain of the measure `weights` on the `grid`, of residual
+/// `residual`: the measure tridiagonalized, its sum
+/// `ChainBath::total_weight`.
+fn chain_of_measure(grid: &[f64], weights: Vec<f64>, residual: f64) -> ChainBath {
     let weight: f64 = weights.iter().sum();
-    if weight.is_nan() || weight <= 0.0 {
-        return Err(Error::InvalidInput(
-            "bath: the fit has no positive weight, the data are not a positive measure on the grid"
-                .to_owned(),
-        ));
-    }
     let (energies, hoppings) = jacobi_of_measure(grid, &weights);
-    Ok(ChainBath {
+    ChainBath {
         energies,
         hoppings,
         total_weight: weight,
         weights,
         grid: grid.to_vec(),
         residual,
-    })
+    }
 }
 
 /// The relative least squares system of the Matsubara data: the
@@ -261,12 +257,18 @@ fn matsubara_system(beta: f64, delta: &[Complex], grid: &[f64]) -> (Vec<f64>, Ve
     (a, b)
 }
 
-/// The bath of the hybridization function given on the Matsubara axis
+/// The root mean square over `count` data of the relative `distances` of
+/// a measure to them.
+fn rms(distances: impl Iterator<Item = f64>, count: usize) -> f64 {
+    (distances.map(|distance| distance * distance).sum::<f64>() / count as f64).sqrt()
+}
+
+/// The measure of the hybridization function given on the Matsubara axis
 /// `delta[n] = Delta(i omega_n)`, `omega_n = (2 n + 1) pi / beta`: the
-/// positive measure on the `grid` closest to the data in the relative
-/// least squares sense, tridiagonalized into a chain. `ChainBath::residual`
-/// is the root mean square relative distance of the measure to the
-/// data.
+/// weights of the positive measure on the `grid` closest to the data in
+/// the relative least squares sense, those below `DROPPED` of the total
+/// weight left out, and the root mean square relative distance of the
+/// measure to the data.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a grid that is not finite,
@@ -274,7 +276,11 @@ fn matsubara_system(beta: f64, delta: &[Complex], grid: &[f64]) -> (Vec<f64>, Ve
 /// positive, for data that are not finite and not empty and for data
 /// that are not a positive measure on the grid, `Error::NotConverged`
 /// when the active set method does not settle.
-pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<ChainBath, Error> {
+pub(super) fn measure_matsubara(
+    beta: f64,
+    delta: &[Complex],
+    grid: &[f64],
+) -> Result<(Vec<f64>, f64), Error> {
     check_grid(grid)?;
     if !beta.is_finite()
         || beta <= 0.0
@@ -287,25 +293,25 @@ pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<Chain
         ));
     }
     let columns = grid.len();
-    let frequency = |n: usize| iomega(beta, n as i64);
     let (a, b) = matsubara_system(beta, delta, grid);
     let weights = non_negative_least_squares(&a, &b, columns)?;
-    let mut residual = 0.0;
-    for (n, &datum) in delta.iter().enumerate() {
-        let z = Complex::new(0.0, frequency(n));
-        let distance = (measure(&weights, grid, z) - datum).abs() * relative_weight(datum.abs());
-        residual += distance * distance;
-    }
-    assemble(grid, weights, (residual / delta.len() as f64).sqrt())
+    let residual = rms(
+        delta.iter().enumerate().map(|(n, &datum)| {
+            let z = Complex::new(0.0, iomega(beta, n as i64));
+            (measure(&weights, grid, z) - datum).abs() * relative_weight(datum.abs())
+        }),
+        delta.len(),
+    );
+    fitted(weights, residual)
 }
 
-/// The bath of the hybridization function given on the imaginary-time
+/// The measure of the hybridization function given on the imaginary-time
 /// points `taus[j]`, `delta[j] = Delta(taus[j])` with
 /// `Delta(tau) = - sum_k w_k exp(-eps_k tau) / (1 + exp(-beta eps_k))`:
-/// the positive measure on the `grid` closest to the data in the
-/// relative least squares sense, tridiagonalized into a chain.
-/// `ChainBath::residual` is the root mean square relative distance of the
-/// measure to the data.
+/// the weights of the positive measure on the `grid` closest to the data
+/// in the relative least squares sense, those below `DROPPED` of the
+/// total weight left out, and the root mean square relative distance of
+/// the measure to the data.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a grid that is not finite,
@@ -314,12 +320,12 @@ pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<Chain
 /// `beta` with one finite datum each, for data that are not a positive
 /// measure on the grid, and `Error::NotConverged` when the active set
 /// method does not settle.
-pub fn fit_imtime(
+pub(super) fn measure_imtime(
     beta: f64,
     taus: &[f64],
     delta: &[f64],
     grid: &[f64],
-) -> Result<ChainBath, Error> {
+) -> Result<(Vec<f64>, f64), Error> {
     check_grid(grid)?;
     if !beta.is_finite()
         || beta <= 0.0
@@ -345,17 +351,88 @@ pub fn fit_imtime(
         b.push(weight * delta[j]);
     }
     let weights = non_negative_least_squares(&a, &b, columns)?;
-    let mut residual = 0.0;
-    for (j, &tau) in taus.iter().enumerate() {
-        let model: f64 = weights
-            .iter()
-            .zip(grid)
-            .map(|(&w, &eps)| w * kernel(eps, tau, beta))
-            .sum();
-        let distance = (model - delta[j]).abs() * relative_weight(delta[j].abs());
-        residual += distance * distance;
+    let residual = rms(
+        taus.iter().enumerate().map(|(j, &tau)| {
+            let model: f64 = weights
+                .iter()
+                .zip(grid)
+                .map(|(&w, &eps)| w * kernel(eps, tau, beta))
+                .sum();
+            (model - delta[j]).abs() * relative_weight(delta[j].abs())
+        }),
+        taus.len(),
+    );
+    fitted(weights, residual)
+}
+
+/// The measure the `weights` of the solver make on the grid: those below
+/// `DROPPED` of their sum left out, with the `residual` of the measure.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a measure without positive weight.
+fn fitted(weights: Vec<f64>, residual: f64) -> Result<(Vec<f64>, f64), Error> {
+    let total: f64 = weights.iter().sum();
+    let weights: Vec<f64> = weights
+        .iter()
+        .map(|w| {
+            if *w > DROPPED * total {
+                w.max(0.0)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let weight: f64 = weights.iter().sum();
+    if weight.is_nan() || weight <= 0.0 {
+        return Err(Error::InvalidInput(
+            "bath: the fit has no positive weight, the data are not a positive measure on the grid"
+                .to_owned(),
+        ));
     }
-    assemble(grid, weights, (residual / taus.len() as f64).sqrt())
+    Ok((weights, residual))
+}
+
+/// The bath of the hybridization function given on the Matsubara axis
+/// `delta[n] = Delta(i omega_n)`, `omega_n = (2 n + 1) pi / beta`: the
+/// positive measure on the `grid` closest to the data in the relative
+/// least squares sense, tridiagonalized into a chain. `ChainBath::residual`
+/// is the root mean square relative distance of the measure to the
+/// data.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a grid that is not finite,
+/// increasing and not empty, for a `beta` that is not finite and
+/// positive, for data that are not finite and not empty and for data
+/// that are not a positive measure on the grid, `Error::NotConverged`
+/// when the active set method does not settle.
+pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<ChainBath, Error> {
+    let (weights, residual) = measure_matsubara(beta, delta, grid)?;
+    Ok(chain_of_measure(grid, weights, residual))
+}
+
+/// The bath of the hybridization function given on the imaginary-time
+/// points `taus[j]`, `delta[j] = Delta(taus[j])` with
+/// `Delta(tau) = - sum_k w_k exp(-eps_k tau) / (1 + exp(-beta eps_k))`:
+/// the positive measure on the `grid` closest to the data in the
+/// relative least squares sense, tridiagonalized into a chain.
+/// `ChainBath::residual` is the root mean square relative distance of the
+/// measure to the data.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a grid that is not finite,
+/// increasing and not empty, for a `beta` that is not finite and
+/// positive, for times that are not finite and strictly between `0` and
+/// `beta` with one finite datum each, for data that are not a positive
+/// measure on the grid, and `Error::NotConverged` when the active set
+/// method does not settle.
+pub fn fit_imtime(
+    beta: f64,
+    taus: &[f64],
+    delta: &[f64],
+    grid: &[f64],
+) -> Result<ChainBath, Error> {
+    let (weights, residual) = measure_imtime(beta, taus, delta, grid)?;
+    Ok(chain_of_measure(grid, weights, residual))
 }
 
 #[cfg(test)]
@@ -367,7 +444,7 @@ mod tests {
     use fir::math::linspace;
 
     /// The star bath `sum_a v_a^2 / (z - eps_a)`.
-    pub(crate) fn star(poles: &[(f64, f64)], z: Complex) -> Complex {
+    fn star(poles: &[(f64, f64)], z: Complex) -> Complex {
         poles.iter().fold(Complex::ZERO, |acc, &(eps, v)| {
             acc + Complex::from(v * v) / (z - Complex::from(eps))
         })
@@ -375,7 +452,7 @@ mod tests {
 
     /// Whether the `bath` reproduces the star `poles` at the `points`,
     /// up to `tolerence` times `1 + |Delta|`.
-    pub(crate) fn reproduces(
+    fn reproduces(
         bath: &ChainBath,
         poles: &[(f64, f64)],
         points: &[Complex],

@@ -1,10 +1,11 @@
 //
 // Project : RustED (风荷)
-// File    : src/bath/discretize.rs
+// File    : src/bath/measure.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the kernels shared by the discretizations of a hybridization
-//           function into a bath: the grid, the relative weight of a
-//           datum, the imaginary-time kernel and the measure
+// Purpose : a positive measure on a grid of energies, shared by the
+//           discretizations of a hybridization function into a bath: the
+//           grid, the relative weight of a datum, the imaginary-time
+//           kernel and the hybridization function of the measure
 //
 
 use fir::complex::Complex;

@@ -2,18 +2,20 @@
 // Project : RustED (风荷)
 // File    : src/atomic/configuration.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : atomic shell configurations and Slater integral layout
+// Purpose : atomic shell configurations and their Slater integrals
 //
 
 use crate::atomic::coulomb::CoulombTensor;
 use crate::atomic::slater::{ShellPair, SlaterShell, SlaterShells};
 use crate::error::Error;
 
+use crate::atomic::slater::{pair_integrals, slater_layout};
+
 /// The atomic data of a configuration of an element, read from the
-/// table of EDRIXS the crate holds (`atom_data`): a key naming one to
+/// table of EDRIXS the crate holds (`configuration_of`): a key naming one to
 /// three shells, its Slater integrals and its spin-orbit couplings.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ElementShells {
+pub struct Configuration {
     /// The symbol of the element.
     pub element: String,
 
@@ -33,7 +35,7 @@ pub struct ElementShells {
     pub soc: Vec<f64>,
 }
 
-impl ElementShells {
+impl Configuration {
     /// The Slater integrals cut into the shells and the pairs of
     /// shells, as `CoulombTensor::from_slater` takes them.
     ///
@@ -67,7 +69,7 @@ impl ElementShells {
         let mut pairs = Vec::new();
         for b in 1..l.len() {
             for a in 0..b {
-                let count = between(l[a], l[b]);
+                let count = pair_integrals(l[a], l[b]);
                 pairs.push(ShellPair {
                     a,
                     b,
@@ -114,8 +116,8 @@ impl ElementShells {
     /// # Errors
     /// Returns `Error::InvalidInput` for a number of values other than
     /// the number of shells, and the errors of `slater` on the list.
-    pub fn with_f0(&self, f0: &[f64]) -> Result<ElementShells, Error> {
-        let refuse = |what: String| Error::InvalidInput(format!("ElementShells::with_f0: {what}"));
+    pub fn with_f0(&self, f0: &[f64]) -> Result<Configuration, Error> {
+        let refuse = |what: String| Error::InvalidInput(format!("Configuration::with_f0: {what}"));
         let count = self.orbitals.len();
         if f0.len() != count {
             return Err(refuse(format!(
@@ -146,12 +148,10 @@ impl ElementShells {
     /// Returns `Error::InvalidInput` for a number of shells other than one to
     /// three and for more Slater integrals than the shells have `F^k`.
     fn padded(&self, caller: &str) -> Result<(Vec<f64>, Vec<usize>), Error> {
-        let refuse = |what: String| Error::InvalidInput(format!("ElementShells::{caller}: {what}"));
+        let refuse = |what: String| Error::InvalidInput(format!("Configuration::{caller}: {what}"));
         let l = &self.orbitals;
-        if l.is_empty() || l.len() > 3 {
-            return Err(refuse(format!("{} shells, one to three", l.len())));
-        }
-        let (full, zeros) = layout(l);
+        check_count(l.len(), &format!("Configuration::{caller}")).map_err(Error::InvalidInput)?;
+        let (full, zeros) = slater_layout(l);
         if self.slater.len() > full {
             return Err(refuse(format!(
                 "{} Slater integrals, at most {full} for shells of l = {l:?}",
@@ -165,26 +165,15 @@ impl ElementShells {
     }
 }
 
-/// The number of the direct and of the exchange integrals of two
-/// shells of the angular momenta `a` and `b`: as many `F^k` for
-/// `k = 0, 2, ..., 2 min(a, b)` as `G^k` for `k = |a - b|`,
-/// `|a - b| + 2, ..., a + b`.
-fn between(a: usize, b: usize) -> usize {
-    a.min(b) + 1
-}
-
-/// The full length of the flat list of the shells `l` and the position
-/// of the `F^0` of every shell in it.
-pub(super) fn layout(l: &[usize]) -> (usize, Vec<usize>) {
-    let (mut at, mut zeros) = (l[0] + 1, vec![0]);
-    for b in 1..l.len() {
-        for a in 0..b {
-            at += 2 * between(l[a], l[b]);
-        }
-        zeros.push(at);
-        at += l[b] + 1;
+/// The number of the shells of a record, one to three, `Err` with the
+/// `name` of the record: the flat list of the Slater integrals and the
+/// keys of the table know no more.
+fn check_count(count: usize, name: &str) -> Result<(), String> {
+    if (1..=3).contains(&count) {
+        Ok(())
+    } else {
+        Err(format!("{name}: {count} shells, one to three"))
     }
-    (at, zeros)
 }
 
 /// The shells of a configuration key, `3d8_2p5`: the orbital angular
@@ -224,9 +213,7 @@ pub(super) fn shells_of(key: &str) -> Result<(Vec<usize>, Vec<usize>), String> {
         orbitals.push(l);
         occupations.push(count);
     }
-    if orbitals.is_empty() || orbitals.len() > 3 {
-        return Err(format!("`{key}`: one to three shells"));
-    }
+    check_count(orbitals.len(), &format!("`{key}`"))?;
     Ok((orbitals, occupations))
 }
 
@@ -234,7 +221,7 @@ pub(super) fn shells_of(key: &str) -> Result<(Vec<usize>, Vec<usize>), String> {
 mod tests {
     use super::*;
 
-    use crate::atomic::data::atom_data;
+    use crate::atomic::data::configuration_of;
 
     /// The largest distance between the elements of two tensors.
     fn distance(a: &CoulombTensor, b: &CoulombTensor) -> f64 {
@@ -250,7 +237,7 @@ mod tests {
     /// `f` beside one of `p`.
     #[test]
     fn the_list_is_cut_as_the_rule_says() {
-        let ni = atom_data("Ni", "3d8_2p5")
+        let ni = configuration_of("Ni", "3d8_2p5")
             .expect("Ni 3d8_2p5")
             .slater()
             .expect("the shells");
@@ -277,7 +264,7 @@ mod tests {
             }]
         );
 
-        let fe = atom_data("Fe", "3d0_4p1_2p5")
+        let fe = configuration_of("Fe", "3d0_4p1_2p5")
             .expect("Fe")
             .slater()
             .expect("the shells");
@@ -322,7 +309,7 @@ mod tests {
             ]
         );
 
-        let ce = atom_data("Ce", "4f2_2p5")
+        let ce = configuration_of("Ce", "4f2_2p5")
             .expect("Ce")
             .slater()
             .expect("the shells");
@@ -355,7 +342,7 @@ mod tests {
     /// the spin-orbit couplings.
     #[test]
     fn the_scale_leaves_f0_alone() {
-        let ni = atom_data("Ni", "3d8_2p5").expect("Ni 3d8_2p5");
+        let ni = configuration_of("Ni", "3d8_2p5").expect("Ni 3d8_2p5");
         let scaled = ni.coulomb(0.8).expect("the tensor");
         let by_hand = SlaterShells {
             shells: vec![
@@ -381,7 +368,7 @@ mod tests {
 
         // every `F^0` of the table is `0.0`: a record made by hand
         // tells that the scale leaves the `F^0` alone
-        let made = ElementShells {
+        let made = Configuration {
             element: "Ni".to_owned(),
             key: "3d8".to_owned(),
             orbitals: vec![2],
@@ -430,15 +417,15 @@ mod tests {
     /// number of `F^0` give `Error::InvalidInput`.
     #[test]
     fn what_is_refused() {
-        let ni = atom_data("Ni", "3d8_2p5").expect("Ni 3d8_2p5");
+        let ni = configuration_of("Ni", "3d8_2p5").expect("Ni 3d8_2p5");
         assert!(matches!(ni.with_f0(&[1.0]), Err(Error::InvalidInput(_))));
-        let too_long = ElementShells {
+        let too_long = Configuration {
             slater: vec![0.0; 10],
             ..ni.clone()
         };
         assert!(matches!(too_long.slater(), Err(Error::InvalidInput(_))));
         assert!(matches!(too_long.coulomb(1.0), Err(Error::InvalidInput(_))));
-        let four = ElementShells {
+        let four = Configuration {
             orbitals: vec![0, 0, 0, 0],
             ..ni.clone()
         };

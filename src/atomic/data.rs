@@ -7,12 +7,13 @@
 
 use std::sync::OnceLock;
 
-use crate::atomic::configuration::ElementShells;
+use crate::atomic::configuration::Configuration;
 use crate::error::Error;
 
 use crate::atomic::table::TEXT;
 
-use crate::atomic::configuration::{layout, shells_of};
+use crate::atomic::configuration::shells_of;
+use crate::atomic::slater::slater_layout;
 
 /// A configuration or an edge of an element: its key and the numbers
 /// on both sides of the bar.
@@ -53,29 +54,31 @@ pub fn atomic_elements() -> &'static [&'static str] {
 /// # Errors
 /// Returns `Error::InvalidInput` for an element the table does not
 /// hold.
-pub fn atom_keys(element: &str) -> Result<Vec<&'static str>, Error> {
-    let found = find(element, "atom_keys")?;
+pub fn configurations(element: &str) -> Result<Vec<&'static str>, Error> {
+    let found = find(element, "configurations")?;
     Ok(found.data.iter().map(|record| record.key).collect())
 }
 
 /// The atomic data of the configuration `key` of the `element`, the
-/// keys being those `atom_keys` gives.
+/// keys being those `configurations` gives.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an element or a configuration the
 /// table does not hold.
-pub fn atom_data(element: &str, key: &str) -> Result<ElementShells, Error> {
-    let found = find(element, "atom_data")?;
+pub fn configuration_of(element: &str, key: &str) -> Result<Configuration, Error> {
+    let found = find(element, "configuration_of")?;
     let record = found
         .data
         .iter()
         .find(|record| record.key == key)
         .ok_or_else(|| {
-            Error::InvalidInput(format!("atom_data: {element} has no configuration `{key}`"))
+            Error::InvalidInput(format!(
+                "configuration_of: {element} has no configuration `{key}`"
+            ))
         })?;
     let (orbitals, occupations) =
-        shells_of(key).map_err(|what| Error::InvalidInput(format!("atom_data: {what}")))?;
-    Ok(ElementShells {
+        shells_of(key).map_err(|what| Error::InvalidInput(format!("configuration_of: {what}")))?;
+    Ok(Configuration {
         element: found.name.to_owned(),
         key: record.key.to_owned(),
         orbitals,
@@ -86,20 +89,20 @@ pub fn atom_data(element: &str, key: &str) -> Result<ElementShells, Error> {
 }
 
 /// The energy and the width of the `edge` of the `element`: the first
-/// line of a merged edge, `edge_data_all` giving them all. The width
+/// line of a merged edge, `edge_lines` giving them all. The width
 /// is the full width at half maximum, the `gamma` of EDRIXS: the half
 /// width of the Lorentzian is half of it.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an element or an edge the table
 /// does not hold.
-pub fn edge_data(element: &str, edge: &str) -> Result<(f64, f64), Error> {
-    edge_data_all(element, edge)?
+pub fn edge(element: &str, edge: &str) -> Result<(f64, f64), Error> {
+    edge_lines(element, edge)?
         .into_iter()
         .next()
         .ok_or_else(|| {
             Error::InvalidInput(format!(
-                "edge_data: the edge `{edge}` of {element} holds no number"
+                "edge: the edge `{edge}` of {element} holds no number"
             ))
         })
 }
@@ -111,19 +114,19 @@ pub fn edge_data(element: &str, edge: &str) -> Result<(f64, f64), Error> {
 /// Returns `Error::InvalidInput` for an element or an edge the table
 /// does not hold, and for an edge whose energies and widths are not as
 /// many, none in the table: no line of such an edge is given.
-pub fn edge_data_all(element: &str, edge: &str) -> Result<Vec<(f64, f64)>, Error> {
-    let found = find(element, "edge_data_all")?;
+pub fn edge_lines(element: &str, edge: &str) -> Result<Vec<(f64, f64)>, Error> {
+    let found = find(element, "edge_lines")?;
     let record = found
         .edges
         .iter()
         .find(|record| record.key == edge)
         .ok_or_else(|| {
-            Error::InvalidInput(format!("edge_data_all: {element} has no edge `{edge}`"))
+            Error::InvalidInput(format!("edge_lines: {element} has no edge `{edge}`"))
         })?;
     let (energies, widths) = (record.before.len(), record.after.len());
     if energies != widths {
         return Err(Error::InvalidInput(format!(
-            "edge_data_all: `{edge}` of {element}: energies {energies}, widths {widths}, no line"
+            "edge_lines: `{edge}` of {element}: energies {energies}, widths {widths}, no line"
         )));
     }
     Ok(record
@@ -205,7 +208,7 @@ fn parse(text: &'static str) -> Result<Table, String> {
                     .ok_or_else(|| format!("{place}`data` before any `element`"))?;
                 let (key, before, after) = cut(&words).map_err(|what| format!("{place}{what}"))?;
                 let (orbitals, _) = shells_of(key).map_err(|what| format!("{place}{what}"))?;
-                let (full, _) = layout(&orbitals);
+                let (full, _) = slater_layout(&orbitals);
                 let told = if before.is_empty() || before.len() > full {
                     Some(format!("{} Slater integrals, at most {full}", before.len()))
                 } else if after.len() != orbitals.len() {
@@ -287,12 +290,12 @@ mod tests {
         assert_eq!(atomic_elements(), table.symbols.as_slice());
         let (mut keys, mut edges) = (0, 0);
         for element in &table.elements {
-            let found = atom_keys(element.name).expect("the keys");
+            let found = configurations(element.name).expect("the keys");
             assert_eq!(found.len(), element.data.len(), "{}", element.name);
             keys += found.len();
             edges += element.edges.len();
             for record in &element.data {
-                let found = atom_data(element.name, record.key)
+                let found = configuration_of(element.name, record.key)
                     .unwrap_or_else(|what| panic!("{} {}: {what}", element.name, record.key));
                 assert_eq!(found.element, element.name);
                 assert_eq!(found.key, record.key);
@@ -321,7 +324,7 @@ mod tests {
             }
             for record in &element.edges {
                 // every edge pairs an energy with a width
-                let all = edge_data_all(element.name, record.key)
+                let all = edge_lines(element.name, record.key)
                     .unwrap_or_else(|what| panic!("{} {}: {what}", element.name, record.key));
                 assert_eq!(
                     all.len(),
@@ -342,7 +345,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), 33);
-        assert!(atom_keys("Ni").expect("Ni").contains(&"3d9_2p5"));
+        assert!(configurations("Ni").expect("Ni").contains(&"3d9_2p5"));
         assert_eq!(table.symbols.first(), Some(&"Ac"));
         assert_eq!(table.symbols.last(), Some(&"Zr"));
     }
@@ -350,7 +353,7 @@ mod tests {
     /// The records the plan named, read from the files of EDRIXS.
     #[test]
     fn the_records_of_the_files() {
-        let ni = atom_data("Ni", "3d8").expect("Ni 3d8");
+        let ni = configuration_of("Ni", "3d8").expect("Ni 3d8");
         assert_eq!(ni.element, "Ni");
         assert_eq!(ni.key, "3d8");
         assert_eq!(ni.slater, [0.0, 12.234, 7.598]);
@@ -358,13 +361,13 @@ mod tests {
         assert_eq!(ni.orbitals, [2]);
         assert_eq!(ni.occupations, [8]);
 
-        let ni = atom_data("Ni", "3d8_2p5").expect("Ni 3d8_2p5");
+        let ni = configuration_of("Ni", "3d8_2p5").expect("Ni 3d8_2p5");
         assert_eq!(ni.slater, [0.0, 14.021, 8.764, 0.0, 8.35, 6.332, 3.603]);
         assert_eq!(ni.soc, [0.112, 11.505]);
         assert_eq!(ni.orbitals, [2, 1]);
         assert_eq!(ni.occupations, [8, 5]);
 
-        let ni = atom_data("Ni", "3d9_2p5").expect("Ni 3d9_2p5");
+        let ni = configuration_of("Ni", "3d9_2p5").expect("Ni 3d9_2p5");
         assert_eq!(ni.slater, [0.0, 13.006, 8.084, 0.0, 7.721, 5.787, 3.291]);
         assert_eq!(ni.soc, [0.102, 11.507]);
         assert_eq!(ni.occupations, [9, 5]);
@@ -372,23 +375,23 @@ mod tests {
         // a shell of fewer than two electrons borrows the record of the
         // two-electron one
         for key in ["4f0", "4f1"] {
-            let ce = atom_data("Ce", key).expect("Ce");
+            let ce = configuration_of("Ce", key).expect("Ce");
             assert_eq!(ce.slater, [0.0, 10.223, 6.347, 4.548], "{key}");
             assert_eq!(ce.soc, [0.087], "{key}");
             assert_eq!(ce.orbitals, [3], "{key}");
         }
 
-        let ce = atom_data("Ce", "4f2_2p5").expect("Ce 4f2_2p5");
+        let ce = configuration_of("Ce", "4f2_2p5").expect("Ce 4f2_2p5");
         assert_eq!(
             ce.slater,
             [0.0, 12.436, 7.808, 5.619, 0.0, 1.408, 0.13, 0.083]
         );
         assert_eq!(ce.soc, [0.106, 304.694]);
 
-        let u = atom_data("U", "5f0").expect("U 5f0");
+        let u = configuration_of("U", "5f0").expect("U 5f0");
         assert_eq!(u.soc, [0.287]);
 
-        let fe = atom_data("Fe", "3d0_4p1_2p5").expect("Fe 3d0_4p1_2p5");
+        let fe = configuration_of("Fe", "3d0_4p1_2p5").expect("Fe 3d0_4p1_2p5");
         assert_eq!(fe.slater.len(), 17);
         assert_eq!(fe.soc, [0.118, 0.305, 8.229]);
         assert_eq!(fe.orbitals, [2, 1, 1]);
@@ -398,15 +401,15 @@ mod tests {
     /// The edges the plan named, and a merged edge in its two lines.
     #[test]
     fn the_edges_of_the_files() {
-        assert_eq!(edge_data("Ni", "L3").expect("Ni L3"), (852.7, 0.55));
-        assert_eq!(edge_data("Ni", "L2").expect("Ni L2"), (870.0, 1.4));
-        assert_eq!(edge_data("Ce", "L3").expect("Ce L3"), (5723.0, 3.48));
-        assert_eq!(edge_data("U", "M5").expect("U M5"), (3552.0, 3.94));
+        assert_eq!(edge("Ni", "L3").expect("Ni L3"), (852.7, 0.55));
+        assert_eq!(edge("Ni", "L2").expect("Ni L2"), (870.0, 1.4));
+        assert_eq!(edge("Ce", "L3").expect("Ce L3"), (5723.0, 3.48));
+        assert_eq!(edge("U", "M5").expect("U M5"), (3552.0, 3.94));
         assert_eq!(
-            edge_data_all("Ni", "L23").expect("Ni L23"),
+            edge_lines("Ni", "L23").expect("Ni L23"),
             [(870.0, 1.4), (852.7, 0.55)]
         );
-        assert_eq!(edge_data("Ni", "L23").expect("Ni L23"), (870.0, 1.4));
+        assert_eq!(edge("Ni", "L23").expect("Ni L23"), (870.0, 1.4));
     }
 
     /// A merged edge holds two energies and two widths, those of its two
@@ -426,12 +429,12 @@ mod tests {
                 let (shell, lines) = record.key.split_at(1);
                 let (one, other) = lines.split_at(1);
                 merged += 1;
-                let all = edge_data_all(element.name, record.key).expect("the merged edge");
+                let all = edge_lines(element.name, record.key).expect("the merged edge");
                 assert_eq!(all.len(), 2, "{} {}", element.name, record.key);
                 for (part, &(energy, width)) in [one, other].into_iter().zip(&all) {
                     let line = format!("{shell}{part}");
                     assert_eq!(
-                        edge_data(element.name, &line).expect("the line"),
+                        edge(element.name, &line).expect("the line"),
                         (energy, width),
                         "{} {}: the line {line}",
                         element.name,
@@ -443,11 +446,11 @@ mod tests {
         assert_eq!(merged, 375);
         // the two edges whose width the files give once
         assert_eq!(
-            edge_data_all("Pu", "O45").expect("Pu O45"),
+            edge_lines("Pu", "O45").expect("Pu O45"),
             [(113.0, 0.1), (102.0, 0.1)]
         );
         assert_eq!(
-            edge_data_all("U", "O45").expect("U O45"),
+            edge_lines("U", "O45").expect("U O45"),
             [(102.8, 0.1), (94.2, 0.1)]
         );
     }
@@ -457,18 +460,18 @@ mod tests {
     #[test]
     fn what_is_refused() {
         for found in [
-            atom_data("Xx", "3d8"),
-            atom_data("Ni", "3p8"),
-            atom_data("ni", "3d8"),
+            configuration_of("Xx", "3d8"),
+            configuration_of("Ni", "3p8"),
+            configuration_of("ni", "3d8"),
         ] {
             assert!(matches!(found, Err(Error::InvalidInput(_))));
         }
-        for found in [edge_data("Ni", "Q7"), edge_data("Xx", "L3")] {
+        for found in [edge("Ni", "Q7"), edge("Xx", "L3")] {
             assert!(matches!(found, Err(Error::InvalidInput(_))));
         }
-        assert!(matches!(atom_keys("Xx"), Err(Error::InvalidInput(_))));
+        assert!(matches!(configurations("Xx"), Err(Error::InvalidInput(_))));
         assert!(matches!(
-            edge_data_all("Ni", "Q7"),
+            edge_lines("Ni", "Q7"),
             Err(Error::InvalidInput(_))
         ));
     }

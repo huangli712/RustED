@@ -3,7 +3,8 @@
 // File    : src/atomic/slater.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Slater integrals of the Coulomb interaction: the integrals of
-//           a shell, between two shells and the set of them
+//           a shell, between two shells, the set of them and the layout of
+//           their flat list
 //
 
 /// An atomic shell of the angular momentum `l` and its direct Slater
@@ -46,4 +47,26 @@ pub struct SlaterShells {
     /// The integrals between the pairs of shells, each pair at most
     /// once.
     pub pairs: Vec<ShellPair>,
+}
+
+/// The number of the direct and of the exchange integrals of two
+/// shells of the angular momenta `a` and `b`: as many `F^k` for
+/// `k = 0, 2, ..., 2 min(a, b)` as `G^k` for `k = |a - b|`,
+/// `|a - b| + 2, ..., a + b`.
+pub(super) fn pair_integrals(a: usize, b: usize) -> usize {
+    a.min(b) + 1
+}
+
+/// The full length of the flat list of the shells `l` and the position
+/// of the `F^0` of every shell in it.
+pub(super) fn slater_layout(l: &[usize]) -> (usize, Vec<usize>) {
+    let (mut at, mut zeros) = (l[0] + 1, vec![0]);
+    for b in 1..l.len() {
+        for a in 0..b {
+            at += 2 * pair_integrals(l[a], l[b]);
+        }
+        zeros.push(at);
+        at += l[b] + 1;
+    }
+    (at, zeros)
 }

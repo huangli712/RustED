@@ -10,9 +10,7 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
-use crate::error::Error;
-
-use crate::atomic::harmonics::real_transform;
+use crate::atomic::harmonics::real_coefficient;
 
 /// The Wigner 3j symbol `(j1 j2 j3; m1 m2 m3)` by Racah's formula, the
 /// angular momenta and their projections given twice: `j1` is `2 j1`,
@@ -82,19 +80,16 @@ pub fn wigner_3j(j1: i64, m1: i64, j2: i64, m2: i64, j3: i64, m3: i64) -> f64 {
 /// convention, the highest weight of the total spin `J` being
 /// `|j1, J - j2> |j2, j2>` with a positive sign. Zero when a selection
 /// rule fails, as `wigner_3j`.
-///
-/// # Errors
-/// Never: a coefficient that a selection rule forbids is zero.
-pub fn clebsch_gordan(j1: i64, m1: i64, j2: i64, m2: i64, j3: i64, m3: i64) -> Result<f64, Error> {
+pub fn clebsch_gordan(j1: i64, m1: i64, j2: i64, m2: i64, j3: i64, m3: i64) -> f64 {
     if m1 + m2 != m3 || j3 < 0 || (j1 - j2 + m3) % 2 != 0 {
-        return Ok(0.0);
+        return 0.0;
     }
     let sign = if ((j1 - j2 + m3) / 2) % 2 == 0 {
         1.0
     } else {
         -1.0
     };
-    Ok(sign * (j3 as f64 + 1.0).sqrt() * wigner_3j(j1, m1, j2, m2, j3, -m3))
+    sign * (j3 as f64 + 1.0).sqrt() * wigner_3j(j1, m1, j2, m2, j3, -m3)
 }
 
 /// The Gaunt coefficient of the real spherical harmonics,
@@ -102,7 +97,7 @@ pub fn clebsch_gordan(j1: i64, m1: i64, j2: i64, m2: i64, j3: i64, m3: i64) -> R
 /// under the unitary change of basis, the factorials of Wigner's formula
 /// taken on integers only. Zero when a selection rule fails, among them
 /// an odd sum of the three angular momenta, and for a projection beyond
-/// its angular momentum. The angular momenta are supported up to `l = 4`.
+/// its angular momentum. The angular momenta are tested up to `l = 4`.
 ///
 /// The real harmonics follow the usual convention: `Y_{l,0}` is the
 /// complex harmonic `Y_l^0` with the Condon-Shortley phase; for `m > 0`
@@ -125,17 +120,17 @@ pub fn gaunt(l1: usize, m1: isize, l2: usize, m2: isize, l3: usize, m3: isize) -
         .sqrt();
     let mut sum = Complex::ZERO;
     for mu1 in -(l1 as isize)..=(l1 as isize) {
-        let first = real_transform(l1, m1, mu1);
+        let first = real_coefficient(l1, m1, mu1);
         if first == Complex::ZERO {
             continue;
         }
         for mu2 in -(l2 as isize)..=(l2 as isize) {
-            let second = real_transform(l2, m2, mu2);
+            let second = real_coefficient(l2, m2, mu2);
             if second == Complex::ZERO {
                 continue;
             }
             for mu3 in -(l3 as isize)..=(l3 as isize) {
-                let third = real_transform(l3, m3, mu3);
+                let third = real_coefficient(l3, m3, mu3);
                 if third == Complex::ZERO {
                     continue;
                 }
@@ -173,7 +168,7 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use crate::atomic::harmonics::real_transform;
+    use crate::atomic::harmonics::real_coefficient;
 
     /// The symbols are orthonormal: `sum_{m1 m2} (j1 j2 j3; m1 m2 m3)
     /// (j1 j2 j3'; m1 m2 m3')` is `1 / (2 j3 + 1)` for `j3 = j3'` and
@@ -341,7 +336,7 @@ mod tests {
     /// at the direction.
     fn real_harmonic(l: usize, m: isize, theta: f64, phi: f64) -> f64 {
         (-(l as isize)..=(l as isize))
-            .map(|mu| real_transform(l, m, mu) * complex_harmonic(l, mu, theta, phi))
+            .map(|mu| real_coefficient(l, m, mu) * complex_harmonic(l, mu, theta, phi))
             .fold(Complex::ZERO, |sum, z| sum + z)
             .re
     }
@@ -513,9 +508,7 @@ mod tests {
     /// within `1e-14`, and zero when the projections do not add up.
     #[test]
     fn the_clebsch_gordan_coefficients_are_orthonormal() {
-        let coefficient = |j1: i64, m1: i64, j2: i64, m2: i64, j3: i64, m3: i64| -> f64 {
-            clebsch_gordan(j1, m1, j2, m2, j3, m3).expect("a coefficient")
-        };
+        let coefficient = clebsch_gordan;
         for (a, b, big, m, expected) in [
             (1, 1, 2, 2, 1.0),
             (1, -1, 2, 0, FRAC_1_SQRT_2),

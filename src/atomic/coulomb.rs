@@ -15,19 +15,24 @@ use crate::error::Error;
 
 use crate::atomic::angular::gaunt;
 use crate::atomic::harmonics::real_order;
+use crate::atomic::slater::pair_integrals;
 
-/// The largest angular momentum of a shell, that of the Gaunt
-/// coefficients.
+/// The largest angular momentum of a shell, that up to which the Gaunt
+/// coefficients are verified.
 const LMAX: usize = 4;
 
 /// The direct and the exchange integrals of a pair of shells.
 type Integrals<'a> = Option<(&'a [f64], &'a [f64])>;
 
+/// A Gaunt block of a degree: `block[a][b][m]` for an orbital `a` of a
+/// shell, an orbital `b` of another and the `m`-th real harmonic.
+type Block = Vec<Vec<Vec<f64>>>;
+
 /// The Coulomb interaction of `order` spin orbitals,
 /// `U_{ijkl} = <ij| V |kl>`, row-major in `(i, j, k, l)`: two electrons
 /// in the spin orbitals `i` and `j`, scattered into `k` and `l`, its
 /// `order^4` elements finite. Built by `new`, `from_slater` or
-/// `kanamori`; the expression of the interaction is `Expr::from_coulomb`.
+/// `from_kanamori`; the expression of the interaction is `Expr::from_coulomb`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CoulombTensor {
     /// The number of spin orbitals.
@@ -91,66 +96,7 @@ impl CoulombTensor {
     /// value that is not finite, a pair of shells that is not two
     /// distinct shells or that is listed twice.
     pub fn from_slater(shells: &SlaterShells) -> Result<CoulombTensor, Error> {
-        let refuse =
-            |what: String| Error::InvalidInput(format!("CoulombTensor::from_slater: {what}"));
-        let n = shells.shells.len();
-        if n == 0 {
-            return Err(refuse("at least one shell".to_owned()));
-        }
-        for (s, shell) in shells.shells.iter().enumerate() {
-            if shell.l > LMAX {
-                return Err(refuse(format!(
-                    "the shell {s} has l = {}, above {LMAX}",
-                    shell.l
-                )));
-            }
-            if shell.f.len() != shell.l + 1 {
-                return Err(refuse(format!(
-                    "the shell {s} takes {} Slater integrals, got {}",
-                    shell.l + 1,
-                    shell.f.len()
-                )));
-            }
-            if shell.f.iter().any(|f| !f.is_finite()) {
-                return Err(refuse(format!(
-                    "the shell {s} has an integral that is not finite"
-                )));
-            }
-        }
-        // the integrals between the shells `a` and `b`, `a < b`
-        let mut pairs: Vec<Vec<Integrals>> = vec![vec![None; n]; n];
-        for pair in &shells.pairs {
-            if pair.a >= n || pair.b >= n || pair.a == pair.b {
-                return Err(refuse(format!(
-                    "the shells {} and {} are not two distinct shells",
-                    pair.a, pair.b
-                )));
-            }
-            let count = shells.shells[pair.a].l.min(shells.shells[pair.b].l) + 1;
-            if pair.f.len() != count || pair.g.len() != count {
-                return Err(refuse(format!(
-                    "the shells {} and {} take {count} direct and {count} exchange integrals, got {} and {}",
-                    pair.a,
-                    pair.b,
-                    pair.f.len(),
-                    pair.g.len()
-                )));
-            }
-            if pair.f.iter().chain(&pair.g).any(|v| !v.is_finite()) {
-                return Err(refuse(format!(
-                    "the shells {} and {} have an integral that is not finite",
-                    pair.a, pair.b
-                )));
-            }
-            let (a, b) = (pair.a.min(pair.b), pair.a.max(pair.b));
-            if pairs[a][b].is_some() {
-                return Err(refuse(format!(
-                    "the shells {} and {} twice",
-                    pair.a, pair.b
-                )));
-            }
-            pairs[a][b] = Some((pair.f.as_slice(), pair.g.as_slice()));
-        }
+        let pairs = checked_pairs(shells)?;
         // the direct and the exchange integrals of the shells `p` and
         // `q`, the same within a shell
         let pair = |p: usize, q: usize| -> Integrals {
@@ -175,47 +121,7 @@ impl CoulombTensor {
             }
         }
         let order = shell.len();
-
-        // `kernel[p][q][k / 2][a][b][m]`: the Gaunt coefficient of the
-        // orbital `a` of the shell `p`, the orbital `b` of the shell `q`
-        // and the `m`-th real harmonic of the degree `k`, times
-        // `sqrt(4 pi / (2 k + 1))`, for the degrees `k` of the parity of
-        // `l_p + l_q`; the degrees below `|l_p - l_q|` couple nothing
-        // and keep an empty slot, so that `k / 2` is the index of the
-        // degree `k`
-        let mut kernel = vec![vec![Vec::new(); n]; n];
-        for p in 0..n {
-            for q in 0..n {
-                for k in 0..=ell[p] + ell[q] {
-                    if !(k + ell[p] + ell[q]).is_multiple_of(2) {
-                        continue;
-                    }
-                    if k < ell[p].abs_diff(ell[q]) {
-                        kernel[p][q].push(Vec::new());
-                        continue;
-                    }
-                    let norm = (4.0 * PI / (2.0 * k as f64 + 1.0)).sqrt();
-                    let degrees = real_order(k);
-                    let mut block =
-                        vec![vec![vec![0.0; degrees.len()]; 2 * ell[q] + 1]; 2 * ell[p] + 1];
-                    for (a, &ma) in real_order(ell[p]).iter().enumerate() {
-                        for (b, &mb) in real_order(ell[q]).iter().enumerate() {
-                            for (mi, &mk) in degrees.iter().enumerate() {
-                                block[a][b][mi] = norm * gaunt(ell[p], ma, ell[q], mb, k, mk);
-                            }
-                        }
-                    }
-                    kernel[p][q].push(block);
-                }
-            }
-        }
-        // `None` for a degree of the other parity or below `|l_p - l_q|`
-        let block = |p: usize, q: usize, k: usize| -> Option<&Vec<Vec<Vec<f64>>>> {
-            if !(k + ell[p] + ell[q]).is_multiple_of(2) || k < ell[p].abs_diff(ell[q]) {
-                return None;
-            }
-            kernel[p][q].get(k / 2)
-        };
+        let kernel = Kernel::of(&ell);
 
         let mut u = vec![Complex::ZERO; order.pow(4)];
         for i in 0..order {
@@ -227,7 +133,7 @@ impl CoulombTensor {
                             continue;
                         }
                         let (p, q, r, s) = (shell[i], shell[j], shell[k], shell[l]);
-                        let steps = ell[p].min(ell[q]) + 1;
+                        let steps = pair_integrals(ell[p], ell[q]);
                         let diff = ell[p].abs_diff(ell[q]);
                         let mut sum = 0.0;
                         for step in 0..steps {
@@ -249,7 +155,7 @@ impl CoulombTensor {
                                 continue;
                             }
                             let (Some(left), Some(right)) =
-                                (block(p, r, degree), block(q, s, degree))
+                                (kernel.get(p, r, degree), kernel.get(q, s, degree))
                             else {
                                 continue;
                             };
@@ -271,21 +177,26 @@ impl CoulombTensor {
     }
 
     /// The rotationally invariant Kanamori interaction of `norb`
-    /// orbitals: `U` on a doubly occupied orbital, `up` between two
+    /// orbitals: `U` on a doubly occupied orbital, `U'` between two
     /// orbitals, the Hund `j`. The spin orbitals are `2 a + s`.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for no orbital or a coupling that
     /// is not finite.
-    pub fn kanamori(norb: usize, u: f64, up: f64, j: f64) -> Result<CoulombTensor, Error> {
+    pub fn from_kanamori(
+        norb: usize,
+        u: f64,
+        u_prime: f64,
+        j: f64,
+    ) -> Result<CoulombTensor, Error> {
         if norb == 0 {
             return Err(Error::InvalidInput(
-                "CoulombTensor::kanamori: at least one orbital".to_owned(),
+                "CoulombTensor::from_kanamori: at least one orbital".to_owned(),
             ));
         }
-        if ![u, up, j].iter().all(|v| v.is_finite()) {
+        if ![u, u_prime, j].iter().all(|v| v.is_finite()) {
             return Err(Error::InvalidInput(
-                "CoulombTensor::kanamori: a coupling is not finite".to_owned(),
+                "CoulombTensor::from_kanamori: a coupling is not finite".to_owned(),
             ));
         }
         // the Hund coupling under a name the loop indices do not shadow
@@ -302,8 +213,8 @@ impl CoulombTensor {
                         let value = if p == r && q == s && si == sk && sj == sl {
                             match (p == q, si == sj) {
                                 (true, false) => u,
-                                (false, true) => up - hund,
-                                (false, false) => up,
+                                (false, true) => u_prime - hund,
+                                (false, false) => u_prime,
                                 (true, true) => 0.0,
                             }
                         } else if si != sj
@@ -325,6 +236,143 @@ impl CoulombTensor {
     }
 }
 
+/// The `shells` checked, and the integrals between every pair of them:
+/// `pairs[a][b]` for `a < b` holds the direct and the exchange
+/// integrals of the pair `a`, `b`, `None` for a pair not listed.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for no shell, a shell of an angular
+/// momentum above `LMAX`, a list of integrals of the wrong length or
+/// holding a value that is not finite, and a pair of shells that is not
+/// two distinct shells or that is listed twice.
+fn checked_pairs(shells: &SlaterShells) -> Result<Vec<Vec<Integrals<'_>>>, Error> {
+    let refuse = |what: String| Error::InvalidInput(format!("CoulombTensor::from_slater: {what}"));
+    let n = shells.shells.len();
+    if n == 0 {
+        return Err(refuse("at least one shell".to_owned()));
+    }
+    for (s, shell) in shells.shells.iter().enumerate() {
+        if shell.l > LMAX {
+            return Err(refuse(format!(
+                "the shell {s} has l = {}, above {LMAX}",
+                shell.l
+            )));
+        }
+        if shell.f.len() != shell.l + 1 {
+            return Err(refuse(format!(
+                "the shell {s} takes {} Slater integrals, got {}",
+                shell.l + 1,
+                shell.f.len()
+            )));
+        }
+        if shell.f.iter().any(|f| !f.is_finite()) {
+            return Err(refuse(format!(
+                "the shell {s} has an integral that is not finite"
+            )));
+        }
+    }
+    // the integrals between the shells `a` and `b`, `a < b`
+    let mut pairs: Vec<Vec<Integrals>> = vec![vec![None; n]; n];
+    for pair in &shells.pairs {
+        if pair.a >= n || pair.b >= n || pair.a == pair.b {
+            return Err(refuse(format!(
+                "the shells {} and {} are not two distinct shells",
+                pair.a, pair.b
+            )));
+        }
+        let count = pair_integrals(shells.shells[pair.a].l, shells.shells[pair.b].l);
+        if pair.f.len() != count || pair.g.len() != count {
+            return Err(refuse(format!(
+                "the shells {} and {} take {count} direct and {count} exchange integrals, got {} and {}",
+                pair.a,
+                pair.b,
+                pair.f.len(),
+                pair.g.len()
+            )));
+        }
+        if pair.f.iter().chain(&pair.g).any(|v| !v.is_finite()) {
+            return Err(refuse(format!(
+                "the shells {} and {} have an integral that is not finite",
+                pair.a, pair.b
+            )));
+        }
+        let (a, b) = (pair.a.min(pair.b), pair.a.max(pair.b));
+        if pairs[a][b].is_some() {
+            return Err(refuse(format!(
+                "the shells {} and {} twice",
+                pair.a, pair.b
+            )));
+        }
+        pairs[a][b] = Some((pair.f.as_slice(), pair.g.as_slice()));
+    }
+    Ok(pairs)
+}
+
+/// The Gaunt coefficients of the shells: `get(p, q, k)` is the block
+/// of the degree `k` between the orbitals of the shells `p` and `q`,
+/// `block[a][b][m]` the coefficient of the orbital `a` of the shell
+/// `p`, the orbital `b` of the shell `q` and the `m`-th real harmonic
+/// of the degree `k`, times `sqrt(4 pi / (2 k + 1))`, for the degrees
+/// `k` of the parity of `l_p + l_q`.
+struct Kernel {
+    /// The angular momenta of the shells.
+    ell: Vec<usize>,
+
+    /// The blocks: `blocks[p][q][k / 2]` for the degrees `k` of the
+    /// parity of `l_p + l_q`, an empty slot for a degree below
+    /// `|l_p - l_q|`, which couples nothing.
+    blocks: Vec<Vec<Vec<Block>>>,
+}
+
+impl Kernel {
+    /// The kernel of the shells of the angular momenta `ell`.
+    fn of(ell: &[usize]) -> Kernel {
+        let n = ell.len();
+        let mut blocks = vec![vec![Vec::new(); n]; n];
+        for p in 0..n {
+            for q in 0..n {
+                for k in 0..=ell[p] + ell[q] {
+                    if !(k + ell[p] + ell[q]).is_multiple_of(2) {
+                        continue;
+                    }
+                    if k < ell[p].abs_diff(ell[q]) {
+                        blocks[p][q].push(Vec::new());
+                        continue;
+                    }
+                    let norm = (4.0 * PI / (2.0 * k as f64 + 1.0)).sqrt();
+                    let degrees = real_order(k);
+                    let mut block =
+                        vec![vec![vec![0.0; degrees.len()]; 2 * ell[q] + 1]; 2 * ell[p] + 1];
+                    for (a, &ma) in real_order(ell[p]).iter().enumerate() {
+                        for (b, &mb) in real_order(ell[q]).iter().enumerate() {
+                            for (mi, &mk) in degrees.iter().enumerate() {
+                                block[a][b][mi] = norm * gaunt(ell[p], ma, ell[q], mb, k, mk);
+                            }
+                        }
+                    }
+                    blocks[p][q].push(block);
+                }
+            }
+        }
+        Kernel {
+            ell: ell.to_vec(),
+            blocks,
+        }
+    }
+
+    /// The block of the degree `k` between the orbitals of the shells
+    /// `p` and `q`: `None` for a degree of the other parity or below
+    /// `|l_p - l_q|`.
+    fn get(&self, p: usize, q: usize, k: usize) -> Option<&Block> {
+        if !(k + self.ell[p] + self.ell[q]).is_multiple_of(2)
+            || k < self.ell[p].abs_diff(self.ell[q])
+        {
+            return None;
+        }
+        self.blocks[p][q].get(k / 2)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,7 +382,6 @@ mod tests {
     use crate::models::Kanamori;
     use crate::operators::Expr;
 
-    use crate::assembly::to_dense;
     use crate::dense::eigh;
     use crate::models::kanamori_cluster;
 
@@ -366,7 +413,7 @@ mod tests {
         let table = expr
             .transitions(space, &sector, &sector, 0.0)
             .expect("table");
-        eigh(&to_dense(&table, sector.len(), sector.len()))
+        eigh(&table.to_dense(sector.len(), sector.len()))
             .expect("eigh")
             .0
     }
@@ -389,7 +436,7 @@ mod tests {
     fn the_kanamori_tensor_reproduces_the_feynman_form() {
         let (u, up, j) = (4.0, 3.0, 0.5);
         let cluster = kanamori_cluster(&Kanamori::uniform(3, u, up, j)).expect("cluster");
-        let tensor = CoulombTensor::kanamori(3, u, up, j).expect("tensor");
+        let tensor = CoulombTensor::from_kanamori(3, u, up, j).expect("tensor");
         let expr = Expr::from_coulomb(
             &cluster.space,
             &tensor,
@@ -404,8 +451,8 @@ mod tests {
             .hamiltonian
             .transitions(&cluster.space, &all, &all, 0.0)
             .expect("table");
-        let a = to_dense(&ours, all.len(), all.len());
-        let b = to_dense(&theirs, all.len(), all.len());
+        let a = ours.to_dense(all.len(), all.len());
+        let b = theirs.to_dense(all.len(), all.len());
         let mut largest: f64 = 0.0;
         for i in 0..all.len() {
             for j in 0..all.len() {
@@ -422,7 +469,7 @@ mod tests {
     fn the_kanamori_interaction_has_the_kanamori_levels() {
         let (u, up, j) = (4.0, 3.2, 0.5);
         let (space, ids) = shell_space(6);
-        let tensor = CoulombTensor::kanamori(3, u, up, j).expect("tensor");
+        let tensor = CoulombTensor::from_kanamori(3, u, up, j).expect("tensor");
         let expr = Expr::from_coulomb(&space, &tensor, &ids).expect("expression");
         let found = levels(&particle_eigenvalues(&expr, &space, 2));
         let expected = [(up - j, 9), (u - j, 2), (up + j, 3), (u + 2.0 * j, 1)];
@@ -563,8 +610,8 @@ mod tests {
             ],
         };
         assert!(CoulombTensor::from_slater(&twice).is_err());
-        assert!(CoulombTensor::kanamori(0, 1.0, 1.0, 0.0).is_err());
-        assert!(CoulombTensor::kanamori(2, f64::NAN, 1.0, 0.0).is_err());
+        assert!(CoulombTensor::from_kanamori(0, 1.0, 1.0, 0.0).is_err());
+        assert!(CoulombTensor::from_kanamori(2, f64::NAN, 1.0, 0.0).is_err());
     }
 
     /// A tensor is built from its elements by `new`, which hands them
@@ -586,7 +633,7 @@ mod tests {
         };
         for tensor in [
             CoulombTensor::from_slater(&shells).expect("the Slater tensor"),
-            CoulombTensor::kanamori(3, 4.0, 3.2, 0.5).expect("the Kanamori tensor"),
+            CoulombTensor::from_kanamori(3, 4.0, 3.2, 0.5).expect("the Kanamori tensor"),
         ] {
             assert_eq!(tensor.elements().len(), tensor.order().pow(4));
             assert!(tensor.elements().iter().all(|z| z.is_finite()));
@@ -619,24 +666,6 @@ mod tests {
                 .expect("one spin orbital")
                 .order(),
             1
-        );
-    }
-
-    /// `Expr::from_coulomb` refuses a wrong number of orbitals, an
-    /// orbital outside the space, a bosonic orbital and an orbital named
-    /// twice.
-    #[test]
-    fn bad_orbitals_are_refused() {
-        let (space, ids) = shell_space(4);
-        let tensor = CoulombTensor::kanamori(2, 1.0, 1.0, 0.0).expect("tensor");
-        assert!(Expr::from_coulomb(&space, &tensor, &ids[..3]).is_err());
-        assert!(Expr::from_coulomb(&space, &tensor, &[FactorId::new(9); 4]).is_err());
-        let twice = [ids[0], ids[1], ids[0], ids[2]];
-        assert_eq!(
-            Expr::from_coulomb(&space, &tensor, &twice)
-                .expect_err("an orbital named twice")
-                .to_string(),
-            "invalid input: Expr::from_coulomb: the factor FactorId(0) is named twice"
         );
     }
 

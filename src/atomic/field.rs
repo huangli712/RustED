@@ -36,8 +36,9 @@ pub enum CrystalField {
     /// The trigonal field of `Dq`, `Dsigma` and `Dtau`, the threefold
     /// axis along the `[111]` direction of the cubic axes.
     Trigonal {
-        /// The cubic splitting is `10Dq`.
-        dq: f64,
+        /// The cubic splitting `10Dq`, the `Dq` of the formulas a tenth
+        /// of it.
+        ten_dq: f64,
 
         /// The trigonal `Dsigma`.
         dsigma: f64,
@@ -57,9 +58,10 @@ pub enum CrystalField {
     },
 }
 
-/// The trigonal field of `Dq`, `Dsigma` and `Dtau` of a `d` shell, see
+/// The trigonal field of `10Dq`, `Dsigma` and `Dtau` of a `d` shell, see
 /// `crystal_field`.
-fn trigonal(dq: f64, dsigma: f64, dtau: f64) -> DenseMat {
+fn trigonal(ten_dq: f64, dsigma: f64, dtau: f64) -> DenseMat {
+    let dq = ten_dq / 10.0;
     let mixing = 3.0 * dsigma - 5.0 * dtau;
     let eg = Complex::from(6.0 * dq + 7.0 * dtau / 3.0);
     let t2g = Complex::from(-4.0 * dq - 14.0 * dtau / 9.0);
@@ -111,28 +113,31 @@ fn trigonal(dq: f64, dsigma: f64, dtau: f64) -> DenseMat {
 /// # Errors
 /// Returns `Error::InvalidInput` for a parameter that is not finite.
 pub fn crystal_field(kind: CrystalField) -> Result<DenseMat, Error> {
-    // the cubic, tetragonal and square planar fields as `(10Dq, Ds, Dt)`
-    let (ten_dq, ds, dt) = match kind {
-        CrystalField::Cubic { ten_dq } => (ten_dq, 0.0, 0.0),
-        CrystalField::Tetragonal { ten_dq, ds, dt } => (ten_dq, ds, dt),
-        CrystalField::SquarePlanar { ten_dq, ds } => (ten_dq, ds, 2.0 * ten_dq / 35.0),
-        CrystalField::Trigonal { dq, dsigma, dtau } => {
-            for (name, value) in [("Dq", dq), ("Dsigma", dsigma), ("Dtau", dtau)] {
-                if !value.is_finite() {
-                    return Err(Error::InvalidInput(format!(
-                        "crystal_field: {name} is not finite"
-                    )));
-                }
-            }
-            return Ok(trigonal(dq, dsigma, dtau));
+    // the parameters under their names: the cubic, tetragonal and square
+    // planar fields as `(10Dq, Ds, Dt)`, the trigonal one as
+    // `(10Dq, Dsigma, Dtau)`
+    let (names, values) = match kind {
+        CrystalField::Cubic { ten_dq } => (["10Dq", "Ds", "Dt"], [ten_dq, 0.0, 0.0]),
+        CrystalField::Tetragonal { ten_dq, ds, dt } => (["10Dq", "Ds", "Dt"], [ten_dq, ds, dt]),
+        CrystalField::SquarePlanar { ten_dq, ds } => {
+            (["10Dq", "Ds", "Dt"], [ten_dq, ds, 2.0 * ten_dq / 35.0])
         }
+        CrystalField::Trigonal {
+            ten_dq,
+            dsigma,
+            dtau,
+        } => (["10Dq", "Dsigma", "Dtau"], [ten_dq, dsigma, dtau]),
     };
-    for (name, value) in [("10Dq", ten_dq), ("Ds", ds), ("Dt", dt)] {
+    for (name, value) in names.into_iter().zip(values) {
         if !value.is_finite() {
             return Err(Error::InvalidInput(format!(
                 "crystal_field: {name} is not finite"
             )));
         }
+    }
+    let [ten_dq, ds, dt] = values;
+    if let CrystalField::Trigonal { .. } = kind {
+        return Ok(trigonal(ten_dq, ds, dt));
     }
     let mut h = DenseMat::zeros(5);
     // `3z^2 - r^2` and `x^2 - y^2`
@@ -185,7 +190,7 @@ mod tests {
         })
         .expect("tetragonal");
         let trigonal = crystal_field(CrystalField::Trigonal {
-            dq: 0.25,
+            ten_dq: 2.5,
             dsigma: 0.0,
             dtau: 0.0,
         })
@@ -221,8 +226,14 @@ mod tests {
     /// and the two doublets of the literature, without a trace.
     #[test]
     fn the_trigonal_field_has_the_levels_of_the_literature() {
-        let (dq, dsigma, dtau) = (0.2, 0.03, -0.05);
-        let h = crystal_field(CrystalField::Trigonal { dq, dsigma, dtau }).expect("trigonal");
+        let (ten_dq, dsigma, dtau) = (2.0, 0.03, -0.05);
+        let dq = ten_dq / 10.0;
+        let h = crystal_field(CrystalField::Trigonal {
+            ten_dq,
+            dsigma,
+            dtau,
+        })
+        .expect("trigonal");
         let singlet = -4.0 * dq - 2.0 * dsigma - 6.0 * dtau;
         let eg = 6.0 * dq + 7.0 * dtau / 3.0;
         let t2g = -4.0 * dq + dsigma + 2.0 * dtau / 3.0;
@@ -244,7 +255,7 @@ mod tests {
     fn the_trigonal_t2g_block_is_the_single_parameter_matrix() {
         let delta = 0.25;
         let h = crystal_field(CrystalField::Trigonal {
-            dq: 0.0,
+            ten_dq: 0.0,
             dsigma: -delta,
             dtau: 0.0,
         })
@@ -273,7 +284,7 @@ mod tests {
             (1.0, 3.0),
         ] {
             let field = crystal_field(CrystalField::Cubic { ten_dq }).expect("cubic");
-            let mut h = spin_orbit(2, zeta);
+            let mut h = spin_orbit(2, zeta).expect("the coupling");
             let full = with_spin(&field);
             for i in 0..10 {
                 for j in 0..10 {
@@ -305,7 +316,7 @@ mod tests {
                 dt: 0.0,
             },
             CrystalField::Trigonal {
-                dq: 0.0,
+                ten_dq: 0.0,
                 dsigma: f64::NAN,
                 dtau: 0.0,
             },

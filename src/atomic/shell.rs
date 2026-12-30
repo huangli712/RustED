@@ -12,13 +12,27 @@ use fir::linalg::DenseMat;
 use crate::error::Error;
 
 use crate::atomic::angular::clebsch_gordan;
-use crate::atomic::harmonics::{real_basis_transform, to_real};
+use crate::atomic::harmonics::{real_basis, to_real};
+
+/// The orbital angular momentum operators of a shell in the basis of
+/// the real spherical harmonics.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AngularMomentum {
+    /// `L_z`.
+    pub z: DenseMat,
+
+    /// `L_+`.
+    pub plus: DenseMat,
+
+    /// `L_-`.
+    pub minus: DenseMat,
+}
 
 /// The orbital angular momentum operators `L_z`, `L_+` and `L_-` of the
 /// shell `l`, in the basis of the real spherical harmonics, in the order
 /// `real_order` gives: the `p` shell is `(x, y, z)`, the `d` shell
 /// `(3z^2 - r^2, zx, zy, x^2 - y^2, xy)`.
-pub fn angular_momentum(l: usize) -> (DenseMat, DenseMat, DenseMat) {
+pub fn angular_momentum(l: usize) -> AngularMomentum {
     let n = 2 * l + 1;
     let mut lz = DenseMat::zeros(n);
     let mut ladd = DenseMat::zeros(n);
@@ -31,18 +45,30 @@ pub fn angular_momentum(l: usize) -> (DenseMat, DenseMat, DenseMat) {
             ladd.set(mu + 1, mu, Complex::from((norm as f64).sqrt()));
         }
     }
-    (
-        to_real(l, &lz),
-        to_real(l, &ladd),
-        to_real(l, &ladd.adjoint()),
-    )
+    AngularMomentum {
+        z: to_real(l, &lz),
+        plus: to_real(l, &ladd),
+        minus: to_real(l, &ladd.adjoint()),
+    }
 }
 
 /// The spin-orbit coupling `zeta [L_z S_z + (L_+ S_- + L_- S_+) / 2]` of
 /// the shell `l`, in the spin orbitals `2 a + s`: the orbital `a` in the
 /// order `real_order` gives, the spin `s` (0 up, 1 down).
-pub fn spin_orbit(l: usize, zeta: f64) -> DenseMat {
-    let (lz, ladd, lminus) = angular_momentum(l);
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a `zeta` that is not finite.
+pub fn spin_orbit(l: usize, zeta: f64) -> Result<DenseMat, Error> {
+    if !zeta.is_finite() {
+        return Err(Error::InvalidInput(
+            "spin_orbit: zeta is not finite".to_owned(),
+        ));
+    }
+    let AngularMomentum {
+        z: lz,
+        plus: ladd,
+        minus: lminus,
+    } = angular_momentum(l);
     let n = lz.nrows();
     let mut h = DenseMat::zeros(2 * n);
     for a in 0..n {
@@ -54,7 +80,7 @@ pub fn spin_orbit(l: usize, zeta: f64) -> DenseMat {
             h.set(2 * a + 1, 2 * b, ladd.get(a, b).scale(0.5 * zeta));
         }
     }
-    h
+    Ok(h)
 }
 
 /// The basis of the eigenstates `|j m>` of `l . S` of one electron of
@@ -67,10 +93,7 @@ pub fn spin_orbit(l: usize, zeta: f64) -> DenseMat {
 /// carries an operator `H` of the spin orbitals to the `jj` basis. The
 /// coefficients are those of `clebsch_gordan` in the complex harmonics,
 /// the orbital rows changed to the real ones.
-///
-/// # Errors
-/// Never: a coefficient that a selection rule forbids is zero.
-pub fn jj_basis(l: usize, s2: usize) -> Result<DenseMat, Error> {
+pub fn jj_basis(l: usize, s2: usize) -> DenseMat {
     let n = 2 * l + 1;
     let spin = s2 + 1;
     // the columns: `j` ascending, `m` descending within a `j`
@@ -97,13 +120,13 @@ pub fn jj_basis(l: usize, s2: usize) -> Result<DenseMat, Error> {
                     s2 as i64 - 2 * s as i64,
                     big,
                     m,
-                )?;
+                );
                 cg.set(spin * mu + s, c, Complex::from(coefficient));
             }
         }
     }
     // the orbital rows to the real harmonics: `(t^dag (x) 1) cg`
-    let t = real_basis_transform(l);
+    let t = real_basis(l);
     let mut jj = DenseMat::zeros(n * spin);
     for c in 0..cg.ncols() {
         for a in 0..n {
@@ -116,7 +139,7 @@ pub fn jj_basis(l: usize, s2: usize) -> Result<DenseMat, Error> {
             }
         }
     }
-    Ok(jj)
+    jj
 }
 
 #[cfg(test)]
@@ -145,7 +168,11 @@ mod tests {
     #[test]
     fn the_angular_momentum_obey_the_commutation_relations() {
         for l in 0..5 {
-            let (lz, ladd, lminus) = angular_momentum(l);
+            let AngularMomentum {
+                z: lz,
+                plus: ladd,
+                minus: lminus,
+            } = angular_momentum(l);
             let n = 2 * l + 1;
             assert!(deviation(&lz, &lz.adjoint()) <= 1e-12);
             assert!(deviation(&lminus, &ladd.adjoint()) <= 1e-12);
@@ -181,11 +208,20 @@ mod tests {
     fn the_spin_orbit_coupling_splits_the_shell_into_the_j_levels() {
         for l in 0..4 {
             let zeta = 0.37;
-            let values = eigenvalues(&spin_orbit(l, zeta));
+            let values = eigenvalues(&spin_orbit(l, zeta).expect("the coupling"));
             let mut expected = vec![-(l as f64 + 1.0) * zeta / 2.0; 2 * l];
             expected.extend(vec![l as f64 * zeta / 2.0; 2 * l + 2]);
             assert!(values_close(&values, &expected), "l = {l}: {values:?}");
         }
+    }
+
+    /// A `zeta` that is not finite is refused.
+    #[test]
+    fn a_zeta_that_is_not_finite_is_refused() {
+        for zeta in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(matches!(spin_orbit(2, zeta), Err(Error::InvalidInput(_))));
+        }
+        assert_eq!(spin_orbit(0, 0.0).expect("zero coupling").nrows(), 2);
     }
 
     /// The `jj` basis is the basis of the eigenstates of `l . S`: for
@@ -196,7 +232,7 @@ mod tests {
     #[test]
     fn the_jj_basis_diagonalizes_the_spin_orbit_coupling() {
         for (l, s2) in [(0usize, 1usize), (1, 1), (2, 1), (3, 1), (2, 3), (4, 1)] {
-            let t = jj_basis(l, s2).expect("the basis");
+            let t = jj_basis(l, s2);
             let n = 2 * l + 1;
             assert_eq!(t.nrows(), n * (s2 + 1));
             assert_eq!(t.ncols(), n * (s2 + 1));
@@ -209,8 +245,11 @@ mod tests {
                 "l = {l}"
             );
         }
-        let t = jj_basis(3, 1).expect("the basis");
-        let h = t.adjoint().matmul(&spin_orbit(3, 1.0)).matmul(&t);
+        let t = jj_basis(3, 1);
+        let h = t
+            .adjoint()
+            .matmul(&spin_orbit(3, 1.0).expect("the coupling"))
+            .matmul(&t);
         let mut diagonal = h.clone();
         let mut off = 0.0_f64;
         for i in 0..14 {

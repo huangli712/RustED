@@ -17,16 +17,17 @@ mod slater;
 mod table;
 mod wybourne;
 
-pub use configuration::ElementShells;
+pub use configuration::Configuration;
 pub use coulomb::CoulombTensor;
 pub use field::CrystalField;
+pub use shell::AngularMomentum;
 pub use slater::{ShellPair, SlaterShell, SlaterShells};
 pub use wybourne::Wybourne;
 
 pub use angular::{clebsch_gordan, gaunt, wigner_3j};
-pub use data::{atom_data, atom_keys, atomic_elements, edge_data, edge_data_all};
+pub use data::{atomic_elements, configuration_of, configurations, edge, edge_lines};
 pub use field::crystal_field;
 pub use shell::{angular_momentum, jj_basis, spin_orbit};
-pub use wybourne::{crystal_field_wybourne, cubic_f_wybourne};
+pub use wybourne::crystal_field_wybourne;
 
 pub(crate) use harmonics::real_order;

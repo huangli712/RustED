@@ -35,9 +35,9 @@ pub(crate) fn real_order(l: usize) -> Vec<isize> {
 
 /// The element of the unitary change from the complex spherical
 /// harmonics `Y_l^mu` to the real ones:
-/// `Y_{l,m} = sum_mu real_transform(l, m, mu) Y_l^mu`, zero where `mu`
+/// `Y_{l,m} = sum_mu real_coefficient(l, m, mu) Y_l^mu`, zero where `mu`
 /// does not meet `m`.
-pub(super) fn real_transform(l: usize, m: isize, mu: isize) -> Complex {
+pub(super) fn real_coefficient(l: usize, m: isize, mu: isize) -> Complex {
     if m.abs() > l as isize || mu.abs() > l as isize {
         return Complex::ZERO;
     }
@@ -71,13 +71,13 @@ pub(super) fn real_transform(l: usize, m: isize, mu: isize) -> Complex {
 /// `Y_{l,m} = sum_mu t[mu][a] Y_l^mu`: the column `a` is the orbital
 /// `real_order(l)[a]`, the row `mu` the harmonic `Y_l^{mu - l}`; an
 /// operator `op` of the complex ones is `t^dag op t` in the real ones.
-pub(super) fn real_basis_transform(l: usize) -> DenseMat {
+pub(super) fn real_basis(l: usize) -> DenseMat {
     let order = real_order(l);
     let n = order.len();
     let mut t = DenseMat::zeros(n);
     for (a, &m) in order.iter().enumerate() {
         for mu in 0..n {
-            t.set(mu, a, real_transform(l, m, mu as isize - l as isize));
+            t.set(mu, a, real_coefficient(l, m, mu as isize - l as isize));
         }
     }
     t
@@ -87,7 +87,7 @@ pub(super) fn real_basis_transform(l: usize) -> DenseMat {
 /// the real ones.
 pub(super) fn to_real(l: usize, op: &DenseMat) -> DenseMat {
     let n = 2 * l + 1;
-    let t = real_basis_transform(l);
+    let t = real_basis(l);
     let mut real = t.adjoint().matmul(op).matmul(&t);
     for i in 0..n {
         for j in 0..n {

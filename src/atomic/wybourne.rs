@@ -27,6 +27,35 @@ pub struct Wybourne {
     pub terms: Vec<(usize, isize, f64, f64)>,
 }
 
+impl Wybourne {
+    /// The cubic field of an `f` shell in the form of Wybourne, of the
+    /// quartic part `b4 = B^4_0` and the sextic one `b6 = B^6_0`:
+    /// `B^4_4 = sqrt(5 / 14) B^4_0` and `B^6_4 = - sqrt(7 / 2) B^6_0`, the
+    /// ratios of the cube; its levels are a triplet, a singlet and a
+    /// triplet, the trace zero.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a parameter that is not finite.
+    pub fn cubic_f(b4: f64, b6: f64) -> Result<Wybourne, Error> {
+        for (name, value) in [("B^4_0", b4), ("B^6_0", b6)] {
+            if !value.is_finite() {
+                return Err(Error::InvalidInput(format!(
+                    "Wybourne::cubic_f: {name} is not finite"
+                )));
+            }
+        }
+        Ok(Wybourne {
+            l: 3,
+            terms: vec![
+                (4, 0, b4, 0.0),
+                (4, 4, (5.0_f64 / 14.0).sqrt() * b4, 0.0),
+                (6, 0, b6, 0.0),
+                (6, 4, -(7.0_f64 / 2.0).sqrt() * b6, 0.0),
+            ],
+        })
+    }
+}
+
 /// The crystal field `w` in the form of Wybourne of an `s`, a `p`, a
 /// `d` or an `f` shell, in the basis of the real spherical harmonics of
 /// `real_order`, without the spin. In the complex harmonics
@@ -114,33 +143,6 @@ pub fn crystal_field_wybourne(w: &Wybourne) -> Result<DenseMat, Error> {
     Ok(real)
 }
 
-/// The cubic field of an `f` shell in the form of Wybourne, of the
-/// quartic part `b4 = B^4_0` and the sextic one `b6 = B^6_0`:
-/// `B^4_4 = sqrt(5 / 14) B^4_0` and `B^6_4 = - sqrt(7 / 2) B^6_0`, the
-/// ratios of the cube; its levels are a triplet, a singlet and a
-/// triplet, the trace zero.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for a parameter that is not finite.
-pub fn cubic_f_wybourne(b4: f64, b6: f64) -> Result<Wybourne, Error> {
-    for (name, value) in [("B^4_0", b4), ("B^6_0", b6)] {
-        if !value.is_finite() {
-            return Err(Error::InvalidInput(format!(
-                "cubic_f_wybourne: {name} is not finite"
-            )));
-        }
-    }
-    Ok(Wybourne {
-        l: 3,
-        terms: vec![
-            (4, 0, b4, 0.0),
-            (4, 4, (5.0_f64 / 14.0).sqrt() * b4, 0.0),
-            (6, 0, b6, 0.0),
-            (6, 4, -(7.0_f64 / 2.0).sqrt() * b6, 0.0),
-        ],
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,7 +155,7 @@ mod tests {
     use crate::dense::MatrixExt;
 
     use crate::atomic::field::crystal_field;
-    use crate::atomic::harmonics::real_basis_transform;
+    use crate::atomic::harmonics::real_basis;
 
     use crate::testing::{
         along, deviation, eigenvalues, entry, list, number, numbers, tables, values_close,
@@ -236,7 +238,7 @@ mod tests {
     /// The field in the form of Wybourne is the numerical integral over
     /// the sphere of the reference, for ten fields of the `f` shell of
     /// complex `B^k_q`: in the real harmonics and, by
-    /// `real_basis_transform`, back in the complex ones, within the
+    /// `real_basis`, back in the complex ones, within the
     /// tolerances of the reference.
     #[test]
     fn the_wybourne_field_is_the_numerical_integral() {
@@ -245,7 +247,7 @@ mod tests {
             number(entry(&reference, "atol")),
             number(entry(&reference, "rtol")),
         );
-        let change = real_basis_transform(3);
+        let change = real_basis(3);
         let mut worst = f64::NEG_INFINITY;
         let mut count = 0;
         for case in tables(entry(&reference, "cases")) {
@@ -268,7 +270,7 @@ mod tests {
     /// The cubic fields split the shell as the cube does: for a `d`
     /// shell `t_2g` at `-4 / 21` and `e_g` at `6 / 21` when
     /// `B^4_0 = 21 Dq` with `B^4_4 = sqrt(5 / 14) B^4_0`, the
-    /// degeneracies `{3, 2}`; for an `f` shell with `cubic_f_wybourne(1.0, 0.5)`
+    /// degeneracies `{3, 2}`; for an `f` shell with `Wybourne::cubic_f(1.0, 0.5)`
     /// a triplet, a singlet and a triplet, the trace zero.
     #[test]
     fn the_cubic_fields_split_as_the_cube_does() {
@@ -283,7 +285,7 @@ mod tests {
         assert_eq!(degeneracies(&eigenvalues(&h)), vec![3, 2]);
         assert!((mean(&h)).abs() <= 1e-14);
 
-        let cubic = cubic_f_wybourne(1.0, 0.5).expect("the parameters");
+        let cubic = Wybourne::cubic_f(1.0, 0.5).expect("the parameters");
         let h = crystal_field_wybourne(&cubic).expect("the field");
         assert_eq!(h.nrows(), 7);
         let levels = eigenvalues(&h);
@@ -292,7 +294,7 @@ mod tests {
         counts.sort_unstable();
         assert_eq!(counts, vec![1, 3, 3]);
         assert!((mean(&h)).abs() <= 1e-14);
-        assert!(cubic_f_wybourne(f64::NAN, 0.5).is_err());
+        assert!(Wybourne::cubic_f(f64::NAN, 0.5).is_err());
     }
 
     /// The field in the form of Wybourne is the field of a `d` shell of
@@ -359,8 +361,12 @@ mod tests {
                 terms: vec![(2, 0, b[0], 0.0), (4, 0, b[1], 0.0), (4, 3, b[2], 0.0)],
             };
             let found = crystal_field_wybourne(&w).expect("the field");
-            let theirs = crystal_field(CrystalField::Trigonal { dq, dsigma, dtau })
-                .expect("the field of RustED");
+            let theirs = crystal_field(CrystalField::Trigonal {
+                ten_dq: 10.0 * dq,
+                dsigma,
+                dtau,
+            })
+            .expect("the field of RustED");
             let moved = rotation
                 .adjoint()
                 .matmul(&centered(&theirs))
