@@ -308,6 +308,8 @@ mod tests {
 
     use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
+    use std::ptr::eq;
+
     use fir::linalg::DenseMat;
 
     use crate::blocks::BlockBasis;
@@ -722,13 +724,13 @@ mod tests {
             assert!(projection.dense.get().is_none());
             assert_eq!(projection.len(), translation.dimension(momentum));
             let transform = projection.transform();
-            assert!(std::ptr::eq(transform, projection.transform()));
-            assert!(std::ptr::eq(
+            assert!(eq(transform, projection.transform()));
+            assert!(eq(
                 transform,
                 projection.materialize().expect("materialize")
             ));
             let cloned = projection.clone();
-            assert!(!std::ptr::eq(transform, cloned.transform()));
+            assert!(!eq(transform, cloned.transform()));
             assert_eq!(*transform, *cloned.transform());
             let dense_form = expected(&translation, momentum);
             assert_eq!(*transform, dense_form);

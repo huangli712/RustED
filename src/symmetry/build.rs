@@ -14,6 +14,7 @@ use crate::symmetry::{
     DihedralGroup, PartitionOpts, Su2, SuN, SymmetryMethod, SymmetrySpec, Translation,
     Translation2D, Z2,
 };
+use std::slice::from_ref;
 
 use crate::symmetry::resolve::{
     check_reversal, multiplets, resolved_by_involution, resolved_by_spin,
@@ -86,7 +87,7 @@ pub fn build_blocks(
             blocks = resolved_by_spin(space, s2, &blocks)?;
         } else if has(SymmetryMethod::Su2) {
             // the coupled basis of the sector, by total spin
-            let coupled = Su2::new(space, std::slice::from_ref(sector), &symmetries.pairs)?;
+            let coupled = Su2::new(space, from_ref(sector), &symmetries.pairs)?;
             blocks = multiplets(&coupled, 0)?;
         }
         if has(SymmetryMethod::Involution) {
@@ -237,7 +238,7 @@ fn cut_blocks(
         };
     }
     if methods.contains(&SymmetryMethod::SuN) {
-        let sun = match SuN::new(space, std::slice::from_ref(sector), &symmetries.orbitals) {
+        let sun = match SuN::new(space, from_ref(sector), &symmetries.orbitals) {
             Ok(sun) => sun,
             // the budget is not to be met by a block larger than the generators
             Err(found @ Error::CapacityExceeded { .. }) => return Err(found),
@@ -256,6 +257,7 @@ fn cut_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::complex::Complex;
 
@@ -715,12 +717,8 @@ mod tests {
 
         let sector =
             Sector::new(&model.space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
-        let sun = SuN::new(
-            &model.space,
-            std::slice::from_ref(&sector),
-            &symmetries.orbitals,
-        )
-        .expect("the bases");
+        let sun =
+            SuN::new(&model.space, from_ref(&sector), &symmetries.orbitals).expect("the bases");
         let blocks = build_blocks(
             &model.space,
             &model.hamiltonian,

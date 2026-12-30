@@ -237,6 +237,7 @@ impl SuN {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::math::max_abs_diff;
 
@@ -244,9 +245,9 @@ mod tests {
     use crate::hilbert::{Charge, Factor, Spin};
     use crate::models::{Kanamori, Model};
 
-    use super::super::highest::weyl;
     use crate::dense::eigh;
     use crate::models::kanamori_cluster;
+    use crate::symmetry::highest::weyl;
 
     /// The space of `n` spinful orbitals, the modes `2 a + s`.
     fn spinful(n: usize) -> (Space, Vec<SuNOrbital>) {
@@ -464,7 +465,7 @@ mod tests {
         let (space, orbitals) = spinless(3);
         let two = sector(&space, 2, 0);
         assert_eq!(two.len(), 3);
-        let sun = SuN::new(&space, std::slice::from_ref(&two), &orbitals).expect("the bases");
+        let sun = SuN::new(&space, from_ref(&two), &orbitals).expect("the bases");
         assert_eq!(shapes(&sun, 0), vec![(vec![1, 1, 0], 3)]);
         assert_eq!(weyl(&[1, 1, 0]), 3);
         unitary_and_invariant(&sun);
@@ -724,7 +725,7 @@ mod tests {
         let there = Sector::new(&mixed, &[]).expect("every state");
         match SuN::new(
             &mixed,
-            std::slice::from_ref(&there),
+            from_ref(&there),
             &[
                 SuNOrbital::Spinless(FactorId::new(0)),
                 SuNOrbital::Spinless(FactorId::new(2)),
@@ -739,7 +740,7 @@ mod tests {
         // per occupation of it, a kernel of three dimensions
         match SuN::new(
             &mixed,
-            std::slice::from_ref(&there),
+            from_ref(&there),
             &[SuNOrbital::Spinful(FactorId::new(0), FactorId::new(1))],
         ) {
             Err(Error::InvalidInput(what)) => {
@@ -769,16 +770,16 @@ mod tests {
         let (bare, bare_orbitals) = spinless(2);
         let open = Sector::from_states(&bare, vec![1]).expect("sector");
         assert!(matches!(
-            SuN::new(&bare, std::slice::from_ref(&open), &bare_orbitals),
+            SuN::new(&bare, from_ref(&open), &bare_orbitals),
             Err(Error::InvalidInput(_))
         ));
         let closed = Sector::from_states(&bare, vec![1, 2]).expect("sector");
-        assert!(SuN::new(&bare, std::slice::from_ref(&closed), &bare_orbitals).is_ok());
+        assert!(SuN::new(&bare, from_ref(&closed), &bare_orbitals).is_ok());
         // the matrices of a large sector do not fit the budget
         let (wide, wide_orbitals) = spinful(8);
         let big = sector(&wide, 4, 4);
         assert_eq!(big.len(), 4900);
-        match SuN::new(&wide, std::slice::from_ref(&big), &wide_orbitals) {
+        match SuN::new(&wide, from_ref(&big), &wide_orbitals) {
             Err(Error::CapacityExceeded { requested, limit }) => {
                 assert_eq!(limit, DENSE_BUDGET);
                 assert_eq!(requested, dense(4900, 4900, 64 + 4));

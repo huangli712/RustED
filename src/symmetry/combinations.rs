@@ -810,7 +810,7 @@ pub fn lookup_symmetry_combination(
 mod tests {
     use super::*;
 
-    use super::super::methods::SymmetryMethod;
+    use crate::symmetry::methods::SymmetryMethod;
 
     /// The entry of a combination is found whatever the order and the
     /// repetitions of its methods, the empty one included.

@@ -629,6 +629,8 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
+    use std::slice::from_ref;
+
     use fir::testing::is_close_complex;
 
     use crate::dense::MatrixExt;
@@ -1233,8 +1235,7 @@ mod tests {
             ),
         ]);
         let sector = Sector::new(&space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
-        let coupled =
-            Su2::new(&space, std::slice::from_ref(&sector), &pairs).expect("coupled basis");
+        let coupled = Su2::new(&space, from_ref(&sector), &pairs).expect("coupled basis");
         let block = BlockBasis::Projected(coupled.projection(0));
         let matrix = h
             .assemble_projected(&space, &block, &block, 0.0)
@@ -1301,28 +1302,25 @@ mod tests {
         let void = Sector::new(&space, &[Charge::NUp(9)]).expect("sector");
         assert!(void.is_empty());
         rejected(&[whole.clone(), void], &[(up_0, down_0)]);
-        rejected(std::slice::from_ref(&whole), &[(up_0, site)]);
-        rejected(
-            std::slice::from_ref(&whole),
-            &[(up_0, down_0), (down_0, up_1)],
-        );
+        rejected(from_ref(&whole), &[(up_0, site)]);
+        rejected(from_ref(&whole), &[(up_0, down_0), (down_0, up_1)]);
         // a mode outside the space
-        rejected(std::slice::from_ref(&whole), &[(up_0, FactorId::new(9))]);
+        rejected(from_ref(&whole), &[(up_0, FactorId::new(9))]);
         // the whole space is accepted
         let pairs = [(up_0, down_0), (up_1, down_1)];
-        assert!(Su2::new(&space, std::slice::from_ref(&whole), &pairs).is_ok());
+        assert!(Su2::new(&space, from_ref(&whole), &pairs).is_ok());
         // with the spin-1 site the sector of one spin-up and one
         // spin-down fermion is not a union of blocks
         let cut = Sector::new(&space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
-        rejected(std::slice::from_ref(&cut), &pairs);
+        rejected(from_ref(&cut), &pairs);
         // two fermion pairs: a whole block is accepted, one of the two
         // states of a block is rejected
         let (two, pairs) = space_of_pairs(2, false);
         let block = Sector::new(&two, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
-        assert!(Su2::new(&two, std::slice::from_ref(&block), &pairs).is_ok());
+        assert!(Su2::new(&two, from_ref(&block), &pairs).is_ok());
         let partial = Sector::from_sorted(&two, vec![0b00_01_10]);
         assert!(matches!(
-            Su2::new(&two, std::slice::from_ref(&partial), &pairs),
+            Su2::new(&two, from_ref(&partial), &pairs),
             Err(Error::InvalidInput(_))
         ));
         // no spin to couple
@@ -1334,7 +1332,7 @@ mod tests {
         .expect("space");
         let vacuum = Sector::new(&boson, &[]).expect("sector");
         assert!(matches!(
-            Su2::new(&boson, std::slice::from_ref(&vacuum), &[]),
+            Su2::new(&boson, from_ref(&vacuum), &[]),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -1739,8 +1737,8 @@ mod tests {
         assert!(Su2::with_tree(&space, &sectors, &objects, &sequential(4)).is_ok());
         // one object alone: no fusion, a sector of every state
         let all = Sector::new(&space, &[]).expect("every state");
-        let lone = Su2::with_tree(&space, std::slice::from_ref(&all), &objects[..1], &[])
-            .expect("one object alone");
+        let lone =
+            Su2::with_tree(&space, from_ref(&all), &objects[..1], &[]).expect("one object alone");
         assert_eq!(lone.members(0).len(), 256);
         unitary(&lone);
         assert!(refused(&[], vec![]));

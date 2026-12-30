@@ -389,6 +389,7 @@ pub fn nonlinear_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::math::max_abs_diff_real;
 
@@ -848,13 +849,8 @@ mod tests {
         // two electrons of no spin projection: the sector of the singlet
         let sector = Sector::new(space, &[Charge::NFermion(2), Charge::Sz2(0)]).expect("sector");
         let basis = BlockBasis::Fock(sector);
-        let diag = diagonalize(
-            h,
-            space,
-            std::slice::from_ref(&basis),
-            &DiagonalizationOpts::default(),
-        )
-        .expect("the diagonalization");
+        let diag = diagonalize(h, space, from_ref(&basis), &DiagonalizationOpts::default())
+            .expect("the diagonalization");
         // the ground state: `beta = 200` leaves `1e-20` of the first
         // excited state
         let state = ThermalState::new(diag, 200.0).expect("the state");

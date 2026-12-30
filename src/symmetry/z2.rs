@@ -218,6 +218,7 @@ impl Z2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ptr::eq;
 
     use fir::linalg::DenseMat;
 
@@ -227,9 +228,9 @@ mod tests {
     use crate::hilbert::{Charge, Factor, FactorId, Space, Spin};
     use crate::operators::{Elem, Expr};
 
-    use super::super::transformations::{particle_hole, spin_inversion};
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
+    use crate::symmetry::transformations::{particle_hole, spin_inversion};
 
     /// The eigenspaces of the symmetry of `h` on `sector` have the
     /// dimensions `(D +/- tr R) / 2`, an empty one giving the empty
@@ -536,9 +537,9 @@ mod tests {
                 assert!(projection.dense.get().is_none());
                 assert_eq!(projection.len(), symmetry.dimension(parity));
                 let transform = projection.transform();
-                assert!(std::ptr::eq(transform, projection.transform()));
+                assert!(eq(transform, projection.transform()));
                 let cloned = projection.clone();
-                assert!(!std::ptr::eq(transform, cloned.transform()));
+                assert!(!eq(transform, cloned.transform()));
                 assert_eq!(*transform, *cloned.transform());
                 check_eigenspace(&r, transform, parity);
                 let dense = symmetry.dense_projection(parity).expect("project");

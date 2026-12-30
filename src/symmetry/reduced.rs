@@ -384,6 +384,8 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
+    use std::slice::from_ref;
+
     use crate::blocks::BlockBasis;
     use crate::hilbert::{Charge, Sector, Space, Spin};
     use crate::models::{Kanamori, Model};
@@ -770,8 +772,7 @@ mod tests {
         let chain = hubbard_chain(2, 1.0, 4.0, 2.0).expect("chain");
         let pairs = pairs_of(&chain, 2);
         let whole = Sector::new(&chain.space, &[]).expect("sector");
-        let coupled =
-            Su2::new(&chain.space, std::slice::from_ref(&whole), &pairs).expect("coupled basis");
+        let coupled = Su2::new(&chain.space, from_ref(&whole), &pairs).expect("coupled basis");
         for (elem, from, to) in [
             (Elem::Create(FactorId::new(4)), 0, 0),
             (Elem::Number(FactorId::new(0)), 0, 0),
