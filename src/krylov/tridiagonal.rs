@@ -467,6 +467,8 @@ pub(crate) fn tridiagonalize_free(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ptr::eq;
+    use std::slice::from_ref;
 
     use fir::rng::{Rng, Xorshift64};
 
@@ -1196,11 +1198,11 @@ mod tests {
             }
         }
         let again = stored.eigen().expect("eigen");
-        assert!(std::ptr::eq(values.as_ptr(), again.0.as_ptr()));
-        assert!(std::ptr::eq(vectors, again.1));
+        assert!(eq(values.as_ptr(), again.0.as_ptr()));
+        assert!(eq(vectors, again.1));
         let again = free.eigen().expect("eigen");
-        assert!(std::ptr::eq(free_values.as_ptr(), again.0.as_ptr()));
-        assert!(std::ptr::eq(free_vectors, again.1));
+        assert!(eq(free_values.as_ptr(), again.0.as_ptr()));
+        assert!(eq(free_vectors, again.1));
     }
 
     /// `terminal` is the coupling of the last vector of the basis with
@@ -1378,24 +1380,24 @@ mod tests {
         let short = vec![Complex::ZERO; 3];
         let good = vec![Complex::ZERO; 4];
         assert!(matches!(
-            stored.expand(std::slice::from_ref(&short)),
+            stored.expand(from_ref(&short)),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            free.expand(6, &matvec, &b, std::slice::from_ref(&short)),
+            free.expand(6, &matvec, &b, from_ref(&short)),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            free.expand(5, &matvec, &b, std::slice::from_ref(&good)),
+            free.expand(5, &matvec, &b, from_ref(&good)),
             Err(Error::InvalidInput(_))
         ));
         let failing = |_x: &[Complex]| -> Result<Vec<Complex>, Error> { Ok(Vec::new()) };
         assert!(matches!(
-            free.expand(6, &failing, &b, std::slice::from_ref(&good)),
+            free.expand(6, &failing, &b, from_ref(&good)),
             Err(Error::InvalidInput(_))
         ));
         assert!(
-            free.expand(6, &matvec, &b, std::slice::from_ref(&good))
+            free.expand(6, &matvec, &b, from_ref(&good))
                 .expect("expand")
                 .len()
                 == 1
@@ -1408,7 +1410,7 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            tridiagonalize_deflated(6, &matvec, &low, 4, std::slice::from_ref(&low)),
+            tridiagonalize_deflated(6, &matvec, &low, 4, from_ref(&low)),
             Err(Error::InvalidInput(_))
         ));
         for found in [
@@ -1422,8 +1424,7 @@ mod tests {
         }
         // an eigenstate is a start vector on a one-dimensional space
         // once its own direction is deflated: refused as zero
-        let kept = tridiagonalize_deflated(6, &matvec, &b, 4, std::slice::from_ref(&low))
-            .expect("deflated");
+        let kept = tridiagonalize_deflated(6, &matvec, &b, 4, from_ref(&low)).expect("deflated");
         assert_eq!(kept.tridiag.alphas.len(), 4);
         assert!(slice_dotc(&kept.basis[0], &low).abs() < 1e-14);
     }

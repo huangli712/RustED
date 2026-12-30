@@ -9,9 +9,10 @@
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::hilbert::check_distinct;
 use crate::hilbert::{Factor, FactorId, Space};
 use crate::operators::{Elem, Expr, Term};
+
+use crate::hilbert::check_distinct;
 
 /// The component of the spin in the operator of the dynamical structure
 /// factor.

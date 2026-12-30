@@ -261,10 +261,10 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use super::super::shifted::{ArnoldiOpts, ArnoldiResolvent};
+    use crate::krylov::shifted::{ArnoldiOpts, ArnoldiResolvent};
 
-    use super::super::shifted::arnoldi_resolvent;
     use crate::dense::eigh;
+    use crate::krylov::shifted::arnoldi_resolvent;
     use crate::krylov::tridiagonalize;
     use crate::testing::{hermitian, near, product_by, random};
 

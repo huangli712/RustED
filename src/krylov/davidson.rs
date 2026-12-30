@@ -590,6 +590,7 @@ mod tests {
     use std::time::Instant;
 
     use std::mem::size_of;
+    use std::slice::from_ref;
 
     use fir::linalg::DenseMat;
     use fir::rng::Rng;
@@ -746,8 +747,8 @@ mod tests {
         let first = davidson(dim, matvec, &diagonal, &opts).expect("the first partner");
         assert!((first.eigenvalues()[0] + 4.0).abs() < 1e-10);
         let known = first.eigenvector(0).to_vec();
-        let second = davidson_deflated(dim, matvec, &diagonal, &opts, std::slice::from_ref(&known))
-            .expect("the second");
+        let second =
+            davidson_deflated(dim, matvec, &diagonal, &opts, from_ref(&known)).expect("the second");
         assert!((second.eigenvalues()[0] - first.eigenvalues()[0]).abs() <= 1e-10);
         assert!(slice_dotc(second.eigenvector(0), &known).abs() < 1e-10);
     }

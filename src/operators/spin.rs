@@ -8,10 +8,10 @@
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::hilbert::check_distinct;
 use crate::hilbert::{FactorId, Space};
 use crate::operators::{Elem, Expr};
 
+use crate::hilbert::check_distinct;
 use crate::operators::constant;
 
 /// The `S^z` operator of the spin `site`.

@@ -30,6 +30,7 @@ impl OperatorEvolution {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::linalg::DenseMat;
 
@@ -271,7 +272,7 @@ mod tests {
             &space,
             TrackSpec {
                 modes: &[],
-                observables: std::slice::from_ref(&w),
+                observables: from_ref(&w),
             },
         );
         let found = evolution.otoc(0, 0).expect("otoc");
@@ -292,7 +293,7 @@ mod tests {
             &space,
             TrackSpec {
                 modes: &[],
-                observables: std::slice::from_ref(&w),
+                observables: from_ref(&w),
             },
         );
         let found = evolution.otoc(0, 0).expect("otoc");
@@ -425,7 +426,7 @@ mod tests {
             &space,
             TrackSpec {
                 modes: &[],
-                observables: std::slice::from_ref(&w),
+                observables: from_ref(&w),
             },
         );
         assert!(evolution.otoc(0, 0).is_ok());

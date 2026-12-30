@@ -571,6 +571,7 @@ mod tests {
     use std::time::Instant;
 
     use std::mem::size_of;
+    use std::slice::from_ref;
 
     use fir::rng::Rng;
     use fir::sparse::Csr;
@@ -579,10 +580,11 @@ mod tests {
 
     use crate::hilbert::{Charge, Sector};
 
-    use super::super::eigensolver::DEFAULT_RESTARTS;
+    use crate::krylov::eigensolver::DEFAULT_RESTARTS;
 
-    use super::super::verification::{forget_passes, passes_run, verification_starts};
     use crate::budget::DENSE_BUDGET;
+
+    use crate::krylov::verification::{forget_passes, passes_run, verification_starts};
 
     use crate::models::{hubbard_chain, hubbard_cluster};
     use crate::testing::{diagonal_product, hermitian, product_by, product_with, supported, trap};
@@ -1767,8 +1769,7 @@ mod tests {
         assert!((first.eigenvalues()[0] + 4.0).abs() < 1e-10);
         let known = first.eigenvector(0).to_vec();
         forget();
-        let second =
-            deflated(dim, matvec, &opts, std::slice::from_ref(&known)).expect("the second partner");
+        let second = deflated(dim, matvec, &opts, from_ref(&known)).expect("the second partner");
         assert!((second.eigenvalues()[0] - first.eigenvalues()[0]).abs() <= 1e-10);
         assert!(second.residuals()[0] <= opts.tolerance);
         assert!(slice_dotc(second.eigenvector(0), &known).abs() < 1e-10);

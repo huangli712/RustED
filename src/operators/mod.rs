@@ -10,7 +10,6 @@ mod elem;
 mod expr;
 mod normalize;
 mod oddness;
-mod one_body;
 mod scattering;
 mod spin;
 mod table;

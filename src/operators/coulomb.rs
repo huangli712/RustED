@@ -9,9 +9,10 @@ use fir::complex::Complex;
 
 use crate::atomic::CoulombTensor;
 use crate::error::Error;
-use crate::hilbert::check_distinct;
 use crate::hilbert::{Factor, FactorId, Space};
 use crate::operators::{Elem, Expr, Term};
+
+use crate::hilbert::check_distinct;
 
 impl Expr {
     /// The expression `1 / 2 sum U_{ijkl} c_i^dag c_j^dag c_l c_k` of the
