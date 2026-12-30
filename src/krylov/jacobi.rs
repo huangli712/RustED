@@ -27,7 +27,7 @@ pub(super) struct JacobiMatrix {
     /// The off-diagonal of `T_k`: `betas[j]` couples the vectors `j` and
     /// `j + 1`. The last one is the coupling that left the basis; it is
     /// zero when the recursion ended by a breakdown, the basis spanning
-    /// an invariant subspace, and for a `Tridiagonal` also when the
+    /// an invariant subspace, and for a `Tridiagonalization` also when the
     /// `m`-th vector is reached, the measured coupling being its
     /// `terminal`.
     pub(super) betas: Vec<f64>,
@@ -211,9 +211,9 @@ mod tests {
         assert_eq!(y.len(), 7);
         for r in 0..7 {
             let mut residual = Complex::ZERO;
-            for c in 0..7 {
+            for (c, &value) in y.iter().enumerate() {
                 let diagonal = if r == c { zeta } else { Complex::ZERO };
-                residual += (diagonal - matrix.get(r, c)) * y[c];
+                residual += (diagonal - matrix.get(r, c)) * value;
             }
             residual -= if r == 0 { Complex::ONE } else { Complex::ZERO };
             assert!(

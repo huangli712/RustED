@@ -268,7 +268,7 @@ impl LocalHamiltonian {
 /// A bath level coupled to the impurity mode `imp_mode`: the energy
 /// `eps n_b` and the hybridization `v (c^dag_imp c_b + h.c.)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BathCoupling {
+pub struct BathLevel {
     /// The impurity mode the level couples to.
     pub imp_mode: usize,
 
@@ -317,7 +317,7 @@ pub struct PhononSpec {
 /// coupling names a mode that does not exist.
 pub fn impurity_model(
     ham: &LocalHamiltonian,
-    bath: &[BathCoupling],
+    bath: &[BathLevel],
     phonon: Option<&PhononSpec>,
 ) -> Result<Model, Error> {
     let norb = ham.n_orbitals();
@@ -470,12 +470,12 @@ mod tests {
             bz: 0.0,
         };
         let bath = [
-            BathCoupling {
+            BathLevel {
                 imp_mode: 0,
                 eps: 0.5,
                 v: 0.3,
             },
-            BathCoupling {
+            BathLevel {
                 imp_mode: 3,
                 eps: -0.8,
                 v: 0.35,
@@ -545,12 +545,12 @@ mod tests {
             bz: 0.2,
         };
         let bath = [
-            BathCoupling {
+            BathLevel {
                 imp_mode: 0,
                 eps: 0.5,
                 v: 0.3,
             },
-            BathCoupling {
+            BathLevel {
                 imp_mode: 3,
                 eps: 0.9,
                 v: 0.3,
@@ -602,7 +602,7 @@ mod tests {
             eps_up: 0.0,
             eps_down: 0.0,
         };
-        let bad = [BathCoupling {
+        let bad = [BathLevel {
             imp_mode: 2,
             eps: 0.5,
             v: 0.3,

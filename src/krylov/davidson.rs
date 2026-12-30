@@ -17,7 +17,7 @@ use crate::krylov::Product;
 use crate::krylov::admission::{BasisCapacity, BasisRequirements};
 use crate::krylov::eigensolver::{Eigenpairs, EigensolverOpts};
 use crate::krylov::subspace::Subspace;
-use crate::krylov::verification::{PassResult, PassStats};
+use crate::krylov::verification::{PassResult, Tally};
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 use crate::krylov::eigensolver::{MIN_KRYLOV, SEED};
@@ -77,7 +77,7 @@ impl Search<'_> {
         capacity: BasisCapacity,
         start: Option<Vec<Complex>>,
         rng: &mut Xorshift64,
-        tally: &mut PassStats,
+        tally: &mut Tally,
     ) -> Result<Eigenpairs, Error> {
         let Search {
             dim,
@@ -263,7 +263,7 @@ impl Search<'_> {
         block: usize,
         start: Option<Vec<Complex>>,
         rng: &mut Xorshift64,
-        tally: &mut PassStats,
+        tally: &mut Tally,
     ) -> Result<Subspace, Error> {
         let mut subspace = Subspace::new();
         for index in 0..block {
@@ -293,7 +293,7 @@ impl Search<'_> {
     /// # Errors
     /// Returns `Error::InvalidInput` for a product of another length than
     /// the space, and the errors of the operator.
-    fn product(&self, v: &[Complex], tally: &mut PassStats) -> Result<Vec<Complex>, Error> {
+    fn product(&self, v: &[Complex], tally: &mut Tally) -> Result<Vec<Complex>, Error> {
         let product = image(self.matvec, v, "davidson")?;
         tally.products += 1;
         Ok(product)
@@ -490,7 +490,7 @@ fn pass(
     start: Option<Vec<Complex>>,
     rng: &mut Xorshift64,
 ) -> Result<PassResult, Error> {
-    let mut tally = PassStats::default();
+    let mut tally = Tally::default();
     let found = search.run(capacity, start, rng, &mut tally);
     #[cfg(test)]
     note_pass(tally.products, tally.restarts);
@@ -499,7 +499,7 @@ fn pass(
 
 /// `Error::NotConverged` for a number that is not finite: the residual
 /// is not one either.
-fn stuck(tally: &PassStats) -> Error {
+fn stuck(tally: &Tally) -> Error {
     Error::NotConverged {
         iterations: tally.products,
         residual: f64::INFINITY,
@@ -1082,7 +1082,7 @@ mod tests {
                 2,
                 Some(start.clone()),
                 &mut super::Xorshift64::new(SEED),
-                &mut PassStats::default(),
+                &mut Tally::default(),
             )
             .expect("the initial block");
         assert_eq!(subspace.len(), 2);
@@ -1107,7 +1107,7 @@ mod tests {
                 1,
                 Some(start),
                 &mut super::Xorshift64::new(SEED),
-                &mut PassStats::default()
+                &mut Tally::default()
             ),
             Err(Error::InvalidInput(_))
         ));
@@ -1161,7 +1161,7 @@ mod tests {
             opts: &opts,
             deflate: &[],
         };
-        let mut tally = PassStats::default();
+        let mut tally = Tally::default();
         let mut subspace = Subspace::new();
         for _ in 0..3 {
             let v = random_unit_vector(dim, &mut rng);

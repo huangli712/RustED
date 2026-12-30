@@ -35,7 +35,7 @@ pub struct Hopping {
 
 /// A hopping over one bond: from the site `from` to the site `to`, with
 /// its amplitude, its phase and the displacement of the bond.
-pub(super) struct BondHop {
+pub(super) struct BondHopping {
     pub(super) from: usize,
     pub(super) to: usize,
     pub(super) amplitude: f64,
@@ -148,7 +148,7 @@ pub(super) fn hops(
     name: &str,
     axis: usize,
     a: f64,
-) -> Result<Vec<BondHop>, Error> {
+) -> Result<Vec<BondHopping>, Error> {
     if axis >= 3 {
         return Err(Error::InvalidInput(format!(
             "{name}: the axis {axis} is not one of the three axes"
@@ -168,7 +168,7 @@ pub(super) fn hops(
             } else {
                 0.0
             };
-            out.push(BondHop {
+            out.push(BondHopping {
                 from: bond.from,
                 to: bond.to,
                 amplitude: hopping.t[shell],

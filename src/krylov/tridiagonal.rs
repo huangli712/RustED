@@ -37,7 +37,7 @@ const FRACTION_BREAKDOWN: f64 = 1e-13;
 /// alone, three vectors alive at a time.
 ///
 /// An approximation. The basis is neither kept nor reorthogonalized, so
-/// the vectors that `Tridiagonal::expand` regenerates from the `alphas`
+/// the vectors that `Tridiagonalization::expand` regenerates from the `alphas`
 /// and the `betas` are orthonormal up to rounding only: when the
 /// spectral cluster is dense, the Krylov dimension large or the start
 /// vector spans the whole space, the error of the exponentials is far
@@ -50,7 +50,7 @@ const FRACTION_BREAKDOWN: f64 = 1e-13;
 /// the usual use. The path is for the blocks whose Krylov bases do not
 /// fit the budget; the standard error of an estimate over such start
 /// vectors covers their spread alone, not this bias.
-pub(crate) struct Tridiagonal {
+pub(crate) struct Tridiagonalization {
     /// The matrix `T_k` and the norm of the start vector.
     tridiag: JacobiMatrix,
 
@@ -63,7 +63,7 @@ pub(crate) struct Tridiagonal {
     terminal: f64,
 }
 
-impl Tridiagonal {
+impl Tridiagonalization {
     /// The eigendecomposition of `T_k`: the eigenvalues ascending and the
     /// normalized eigenvectors by columns, taken once and kept.
     ///
@@ -117,7 +117,7 @@ impl Tridiagonal {
     ) -> Result<Vec<Vec<Complex>>, Error> {
         if start.len() != dim {
             return Err(Error::InvalidInput(format!(
-                "Tridiagonal::exp_minus: the start vector has {} elements on a space of dimension {dim}",
+                "Tridiagonalization::exp_minus: the start vector has {} elements on a space of dimension {dim}",
                 start.len()
             )));
         }
@@ -160,7 +160,7 @@ impl Tridiagonal {
     ) -> Result<Vec<Vec<Complex>>, Error> {
         if start.len() != dim {
             return Err(Error::InvalidInput(format!(
-                "Tridiagonal::expand: the start vector has {} elements on a space of dimension {dim}",
+                "Tridiagonalization::expand: the start vector has {} elements on a space of dimension {dim}",
                 start.len()
             )));
         }
@@ -169,7 +169,7 @@ impl Tridiagonal {
             .any(|vector| vector.len() != self.tridiag.alphas.len())
         {
             return Err(Error::InvalidInput(format!(
-                "Tridiagonal::expand: one coordinate per vector of the basis, {} vectors",
+                "Tridiagonalization::expand: one coordinate per vector of the basis, {} vectors",
                 self.tridiag.alphas.len()
             )));
         }
@@ -195,7 +195,7 @@ impl Tridiagonal {
                 // the last vector: an invariant subspace or the `m`-th one
                 break;
             }
-            let mut w = image(matvec, &v, "Tridiagonal::expand")?;
+            let mut w = image(matvec, &v, "Tridiagonalization::expand")?;
             three_term(
                 &mut w,
                 &v,
@@ -430,9 +430,9 @@ impl LanczosBasis {
 /// product `matvec(x) = H x` on the Krylov space of the `start` vector
 /// `b`, by the three-term recurrence without reorthogonalization and
 /// without keeping the basis: at most `m` vectors, the dimension of the
-/// space at most, the result `Tridiagonal`. The recurrence and its
+/// space at most, the result `Tridiagonalization`. The recurrence and its
 /// breakdown test are those of `tridiagonalize`; the basis is not
-/// reorthogonalized, see `Tridiagonal`.
+/// reorthogonalized, see `Tridiagonalization`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty space, `m = 0`, a start
@@ -444,7 +444,7 @@ pub(crate) fn tridiagonalize_free(
     matvec: &Product,
     start: &[Complex],
     m: usize,
-) -> Result<Tridiagonal, Error> {
+) -> Result<Tridiagonalization, Error> {
     check_space("tridiagonalize_free", dim)?;
     check_krylov("tridiagonalize_free", m)?;
     check_start("tridiagonalize_free", dim, start)?;
@@ -488,7 +488,7 @@ pub(crate) fn tridiagonalize_free(
         previous = Some(v);
         v = w;
     }
-    Ok(Tridiagonal {
+    Ok(Tridiagonalization {
         tridiag: JacobiMatrix::new(alphas, betas, norm_start),
         steps,
         terminal,
@@ -898,7 +898,7 @@ mod tests {
             .collect()
     }
 
-    /// The second pass of `Tridiagonal::exp_minus` regenerates the
+    /// The second pass of `Tridiagonalization::exp_minus` regenerates the
     /// vectors of the first one: against the same recurrence run with its
     /// basis kept, the exponentials agree to rounding, with three inverse
     /// temperatures and a random start of a real symmetric matrix of
@@ -948,7 +948,7 @@ mod tests {
     /// The limitation of the free path, locked: on the diagonal matrix
     /// `diag([0, 1e-6, linspace(1, 2, 37), 1e6])` at `beta = 1e6` with a
     /// start vector of equal components and `m = 40`,
-    /// `Tridiagonal::exp_minus` is off the dense exponential by a
+    /// `Tridiagonalization::exp_minus` is off the dense exponential by a
     /// relative `1e-12` to `1e-3`, the order of the `4e-5` of its
     /// documentation; the stored basis of the same matrix is within
     /// `1e-3`.
@@ -1008,7 +1008,7 @@ mod tests {
             })
         ));
         let short = |_x: &[Complex]| -> Result<Vec<Complex>, Error> { Ok(Vec::new()) };
-        let message = |found: Result<Tridiagonal, Error>| match found {
+        let message = |found: Result<Tridiagonalization, Error>| match found {
             Err(Error::InvalidInput(message)) => Some(message),
             _ => None,
         };

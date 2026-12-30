@@ -21,7 +21,7 @@ mod tj;
 pub use boson::SpinBoson;
 pub use heisenberg::{Heisenberg, ShellExchange};
 pub use hopping::Hopping;
-pub use impurity::{BathCoupling, LocalHamiltonian, PhononCoupling, PhononSpec};
+pub use impurity::{BathLevel, LocalHamiltonian, PhononCoupling, PhononSpec};
 pub use kanamori::Kanamori;
 pub use kondo::Kondo;
 pub use lattice::{Bond, Lattice};

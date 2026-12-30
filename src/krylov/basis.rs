@@ -206,7 +206,7 @@ mod tests {
         }
         // a combination is formed vector by vector, in the order of the basis
         let c: Vec<Complex> = (0..n).map(|j| Complex::from(j as f64 + 1.0)).collect();
-        let out = k.expand(&[c.clone()]).expect("expand");
+        let out = k.expand(std::slice::from_ref(&c)).expect("expand");
         assert_eq!(out.len(), 1);
         for r in 0..n {
             let want: Complex = c.iter().zip(k.basis()).map(|(&x, q)| x * q[r]).sum();

@@ -193,7 +193,7 @@ mod tests {
     /// sector of the `charges`.
     fn sector_spectrum(model: &Model, charges: &[Charge]) -> Vec<f64> {
         spectrum(
-            &model,
+            model,
             &[BlockBasis::Fock(
                 Sector::new(&model.space, charges).expect("sector"),
             )],

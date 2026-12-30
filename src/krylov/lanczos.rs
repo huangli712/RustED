@@ -16,7 +16,7 @@ use crate::error::Error;
 use crate::krylov::Product;
 use crate::krylov::admission::{BasisCapacity, BasisRequirements};
 use crate::krylov::eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
-use crate::krylov::verification::{PassResult, PassStats};
+use crate::krylov::verification::{PassResult, Tally};
 
 use crate::krylov::eigensolver::{MIN_KRYLOV, SEED};
 use crate::krylov::tridiagonal::{BREAKDOWN, DEFLATED};
@@ -335,7 +335,7 @@ struct LanczosSession {
     rng: Xorshift64,
 
     /// The products and the thick restarts of the pass under way.
-    tally: PassStats,
+    tally: Tally,
 }
 
 /// What the check of a restarted basis found.
@@ -451,7 +451,7 @@ where
     };
     let mut session = LanczosSession {
         rng: Xorshift64::new(SEED),
-        tally: PassStats::default(),
+        tally: Tally::default(),
     };
     verified(
         dim,
@@ -551,7 +551,7 @@ fn pass(
     start: Vec<Complex>,
     session: &mut LanczosSession,
 ) -> Result<PassResult, Error> {
-    session.tally = PassStats::default();
+    session.tally = Tally::default();
     let found = search.run(start, capacity, session);
     #[cfg(test)]
     note_pass(session.tally.products, session.tally.restarts);
@@ -1293,7 +1293,7 @@ mod tests {
         };
         let mut session = LanczosSession {
             rng: super::Xorshift64::new(SEED),
-            tally: PassStats::default(),
+            tally: Tally::default(),
         };
         let start = match &opts.start {
             Some(start) => {

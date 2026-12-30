@@ -38,7 +38,7 @@ pub use shifted::arnoldi_resolvent;
 
 pub(crate) use basis::LanczosBasis;
 pub(crate) use product::Product;
-pub(crate) use tridiagonal::Tridiagonal;
+pub(crate) use tridiagonal::Tridiagonalization;
 
 pub(crate) use dispatch::dispatch;
 pub(crate) use resolvent::spectral_measure;

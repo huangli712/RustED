@@ -27,7 +27,7 @@ thread_local! {
 
 /// What a pass of a search did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct PassStats {
+pub(super) struct Tally {
     /// Products `A v` of the pass.
     pub(super) products: usize,
 
@@ -41,7 +41,7 @@ pub(super) struct PassResult {
     pub(super) found: Eigenpairs,
 
     /// The products and the restarts of the pass.
-    pub(super) tally: PassStats,
+    pub(super) tally: Tally,
 }
 
 /// The passes of a search on a space of `dim` states with the `opts`:
@@ -183,7 +183,7 @@ mod tests {
                 assert_eq!(capacity.m, 8);
                 Ok(PassResult {
                     found: pairs(&[3.0, 4.0]),
-                    tally: PassStats {
+                    tally: Tally {
                         products: 5,
                         restarts: 0,
                     },
@@ -213,7 +213,7 @@ mod tests {
             |_, _: &mut ()| {
                 Ok(PassResult {
                     found: pairs(&[3.0, 4.0]),
-                    tally: PassStats {
+                    tally: Tally {
                         products: 5,
                         restarts: 1,
                     },
@@ -222,7 +222,7 @@ mod tests {
             |_, _: &mut ()| {
                 Ok(PassResult {
                     found: pairs(&[1.0, 2.0]),
-                    tally: PassStats {
+                    tally: Tally {
                         products: 3,
                         restarts: 0,
                     },
@@ -250,7 +250,7 @@ mod tests {
             |_, _: &mut ()| {
                 Ok(PassResult {
                     found: pairs(&[1.0, 4.0]),
-                    tally: PassStats {
+                    tally: Tally {
                         products: 2,
                         restarts: 1,
                     },
@@ -259,7 +259,7 @@ mod tests {
             |_, _: &mut ()| {
                 Ok(PassResult {
                     found: pairs(&[2.0, 3.0]),
-                    tally: PassStats {
+                    tally: Tally {
                         products: 3,
                         restarts: 0,
                     },
@@ -285,7 +285,7 @@ mod tests {
             |_, _: &mut ()| {
                 Ok(PassResult {
                     found: pairs(&[3.0, 4.0]),
-                    tally: PassStats {
+                    tally: Tally {
                         products: 5,
                         restarts: 1,
                     },
