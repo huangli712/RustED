@@ -18,7 +18,7 @@ use crate::thermal::ftlm::reduce::Source;
 use crate::budget::DENSE_BUDGET;
 
 use crate::budget::uncountable;
-use crate::sampling::{distinct, splice};
+use crate::sampling::{check_distinct, splice};
 use crate::thermal::ftlm::reduce::{assemble, ftlm_reduction_bytes};
 
 /// How `ftlm_merge` names a start vector and its rows.
@@ -172,7 +172,7 @@ pub(super) fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
             samples: &part.samples,
         })
         .collect();
-    distinct("ftlm_merge", &read)?;
+    check_distinct("ftlm_merge", &read)?;
     // the rows of the reduction of all the parts, the covariance and the
     // outputs: within the dense budget, checked before the samples are
     let width = first.observables + 3;

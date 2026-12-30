@@ -234,7 +234,7 @@ pub(crate) fn pair(coef: f64, a: usize, b: usize) -> Expr {
 /// The sample operators of the tests of the operator blocks between
 /// the blocks of a three-site Hubbard cluster: single ladder
 /// operators, a number, their products and a sum reaching two blocks.
-pub(crate) fn sample_ops() -> [Expr; 6] {
+pub(crate) fn sample_operators() -> [Expr; 6] {
     let one = |elem: Elem| Expr::new(Complex::ONE, vec![elem]);
     [
         one(Elem::Annihilate(FactorId::new(1))),

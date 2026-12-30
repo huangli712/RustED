@@ -31,7 +31,7 @@ pub(crate) use operators::{
     absorption, applied, c, cd, column, column_matrix, dense_block, dense_lowest, diagonal,
     diagonal_of, diagonal_of_sparse, diagonal_product, eigen, eigenvalues, excitation, hermiticity,
     hopping, mixed_with_boson_operator, number_operator, number_sum, operator_block, overlap, pair,
-    product_by, product_with, ring_current, sample_ops, splus, sx, sz, total_number,
+    product_by, product_with, ring_current, sample_operators, splus, sx, sz, total_number,
 };
 
 pub(crate) use models::{

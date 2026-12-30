@@ -77,7 +77,7 @@ impl GreenEvolution {
     }
 
     /// The largest difference of the norm of a propagated vector from
-    /// that of its start over the steps, the diagnostic of `exp_iht`.
+    /// that of its start over the steps, the diagnostic of `propagate`.
     pub fn norm_error(&self) -> f64 {
         self.evolution.norm_error
     }

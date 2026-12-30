@@ -76,7 +76,7 @@ pub fn ftlm_tail(
     beta: f64,
     opts: &FtlmOpts,
 ) -> Result<SampleEstimate, Error> {
-    tail_as(
+    tail_with_table(
         h,
         space,
         blocks,
@@ -95,7 +95,7 @@ pub fn ftlm_tail(
 ///
 /// # Errors
 /// Returns the errors of `ftlm_tail`.
-pub(super) fn tail_as(
+pub(super) fn tail_with_table(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
@@ -117,7 +117,7 @@ pub(super) fn tail_as(
     )
 }
 
-/// `tail_as` within the `limits` of the whole call. Every block is
+/// `tail_with_table` within the `limits` of the whole call. Every block is
 /// reduced and released before the next one is built, so only the
 /// operator of the block under way and its masses are held; the masses
 /// of the block are `count` numbers.

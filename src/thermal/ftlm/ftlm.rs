@@ -72,7 +72,7 @@ pub fn ftlm(
     observables: &[Expr],
     opts: &FtlmOpts,
 ) -> Result<Vec<ThermodynamicEstimate>, Error> {
-    ftlm_as(h, space, blocks, betas, observables, opts, true)
+    ftlm_with_table(h, space, blocks, betas, observables, opts, true)
 }
 
 /// `ftlm` with the transition-table representation refused when
@@ -80,7 +80,7 @@ pub fn ftlm(
 ///
 /// # Errors
 /// Returns the errors of `ftlm`.
-pub(super) fn ftlm_as(
+pub(super) fn ftlm_with_table(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
@@ -103,7 +103,7 @@ pub(super) fn ftlm_as(
     )
 }
 
-/// `ftlm_as` within the `limits` of the whole call: the operators of a
+/// `ftlm_with_table` within the `limits` of the whole call: the operators of a
 /// block built one at a time, each within what the call holds already,
 /// their bytes charged while the block lasts; the samples of a block
 /// started once its contributions, the rows of the reduction and one
@@ -683,7 +683,7 @@ mod tests {
         assert!(small > DENSE_BUDGET);
         for budget in [DENSE_BUDGET, 5 * 4900 * size_of::<Complex>()] {
             forget();
-            let err = ftlm_as(
+            let err = ftlm_with_table(
                 &model.hamiltonian,
                 &model.space,
                 &blocks,
@@ -838,13 +838,14 @@ mod tests {
             ..FtlmOpts::default()
         };
         forget();
-        ftlm_as(&h, &space, &blocks, &[1.0], &[], &opts, true).expect("free");
+        ftlm_with_table(&h, &space, &blocks, &[1.0], &[], &opts, true).expect("free");
         assert_eq!(dispatched(), vec![(BasisStorage::Free, 1)]);
         let opts = FtlmOpts {
             budget: free - 1,
             ..opts
         };
-        let err = ftlm_as(&h, &space, &blocks, &[1.0], &[], &opts, true).expect_err("refused");
+        let err =
+            ftlm_with_table(&h, &space, &blocks, &[1.0], &[], &opts, true).expect_err("refused");
         assert_eq!(
             err,
             Error::CapacityExceeded {
@@ -1210,9 +1211,9 @@ mod tests {
             krylov: 20,
             ..FtlmOpts::default()
         };
-        let table = ftlm_as(&h, &space, &blocks, &[2.0], &[], &opts, true).expect("table");
+        let table = ftlm_with_table(&h, &space, &blocks, &[2.0], &[], &opts, true).expect("table");
         forget();
-        let found = ftlm_as(&h, &space, &blocks, &[2.0], &[], &opts, false).expect("rows");
+        let found = ftlm_with_table(&h, &space, &blocks, &[2.0], &[], &opts, false).expect("rows");
         // one start vector at a time
         assert_eq!(dispatched(), vec![(BasisStorage::Basis, 1)]);
         let (x, y) = (&table[0], &found[0]);

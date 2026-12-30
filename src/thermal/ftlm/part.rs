@@ -288,9 +288,9 @@ mod tests {
         action_within, fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation,
         total_number, within_relative,
     };
-    use crate::thermal::ftlm::ftlm::{ftlm, ftlm_as, ftlm_within};
+    use crate::thermal::ftlm::ftlm::{ftlm, ftlm_with_table, ftlm_within};
     use crate::thermal::ftlm::merge::{ftlm_merge, gather};
-    use crate::thermal::ftlm::tail::tail_as;
+    use crate::thermal::ftlm::tail::tail_with_table;
     use crate::thermal::storage::sample_peak;
 
     /// The threads the samples run on: every thread with the feature
@@ -320,8 +320,10 @@ mod tests {
             + Expr::new(-Complex::I, vec![Elem::Create(b), Elem::Annihilate(a)]);
         let observables = [total_number(&space), current];
         let betas = [0.0, 1.0, 5.0];
-        let table = ftlm_as(&h, &space, &blocks, &betas, &observables, &opts, true).expect("table");
-        let rows = ftlm_as(&h, &space, &blocks, &betas, &observables, &opts, false).expect("rows");
+        let table =
+            ftlm_with_table(&h, &space, &blocks, &betas, &observables, &opts, true).expect("table");
+        let rows =
+            ftlm_with_table(&h, &space, &blocks, &betas, &observables, &opts, false).expect("rows");
         for (x, y) in table.iter().zip(&rows) {
             for (a, b) in [
                 (x.partition.mean, y.partition.mean),
@@ -344,7 +346,7 @@ mod tests {
             .map(|block| (block.evals[0] + block.evals[1]) / 2.0)
             .collect();
         let reference = (table[2].emin, table[2].partition.mean);
-        let x = tail_as(
+        let x = tail_with_table(
             &h,
             &space,
             &blocks,
@@ -357,7 +359,7 @@ mod tests {
             true,
         )
         .expect("table");
-        let y = tail_as(
+        let y = tail_with_table(
             &h,
             &space,
             &blocks,
@@ -422,7 +424,7 @@ mod tests {
         };
         let basis = krylov * dim * size_of::<Complex>();
         forget();
-        let stored = ftlm_as(
+        let stored = ftlm_with_table(
             &h,
             &space,
             &blocks,
@@ -437,8 +439,8 @@ mod tests {
         assert!(DENSE_BUDGET / basis >= threads());
         assert_eq!(dispatched(), vec![(BasisStorage::Basis, threads())]);
         forget();
-        let found =
-            ftlm_as(&h, &space, &blocks, &betas, &observables, &opts(free), true).expect("free");
+        let found = ftlm_with_table(&h, &space, &blocks, &betas, &observables, &opts(free), true)
+            .expect("free");
         assert_eq!(dispatched(), vec![(BasisStorage::Free, 1)]);
         let relative = |a: f64, b: f64| assert!((a - b).abs() <= 1e-9 * a.abs(), "{a} against {b}");
         for (x, y) in stored.iter().zip(&found) {
@@ -460,8 +462,9 @@ mod tests {
             reference,
             beta: 5.0,
         };
-        let x = tail_as(&h, &space, &blocks, tail, &opts(DENSE_BUDGET), true).expect("stored");
-        let y = tail_as(
+        let x =
+            tail_with_table(&h, &space, &blocks, tail, &opts(DENSE_BUDGET), true).expect("stored");
+        let y = tail_with_table(
             &h,
             &space,
             &blocks,
@@ -473,7 +476,7 @@ mod tests {
         relative(x.mean, y.mean);
         relative(x.error, y.error);
 
-        let err = ftlm_as(
+        let err = ftlm_with_table(
             &h,
             &space,
             &blocks,
@@ -518,9 +521,11 @@ mod tests {
         )
         .expect("rows");
         assert!(!rows.rows_parallel());
-        let table = ftlm_as(&h, &space, &blocks, &betas, &observables, &opts, true).expect("table");
+        let table =
+            ftlm_with_table(&h, &space, &blocks, &betas, &observables, &opts, true).expect("table");
         forget();
-        let found = ftlm_as(&h, &space, &blocks, &betas, &observables, &opts, false).expect("rows");
+        let found =
+            ftlm_with_table(&h, &space, &blocks, &betas, &observables, &opts, false).expect("rows");
         // through `over`: as many start vectors at a time as the budget
         // holds samples of the peak of one, every thread with the default
         // budget
@@ -545,8 +550,8 @@ mod tests {
             reference,
             beta: 5.0,
         };
-        let x = tail_as(&h, &space, &blocks, tail, &opts, true).expect("table");
-        let y = tail_as(&h, &space, &blocks, tail, &opts, false).expect("rows");
+        let x = tail_with_table(&h, &space, &blocks, tail, &opts, true).expect("table");
+        let y = tail_with_table(&h, &space, &blocks, tail, &opts, false).expect("rows");
         within_relative(x.mean, y.mean, "the tail");
         within_relative(x.error, y.error, "the error of the tail");
     }

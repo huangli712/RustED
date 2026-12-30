@@ -144,11 +144,11 @@ impl SingleParticleGreen {
     /// Returns `Error::InvalidInput` for a channel that was not
     /// computed or a `tau` outside `[0, beta]`.
     pub fn tau(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
-        self.tau_as(a, b, grid, "SingleParticleGreen::tau")
+        self.tau_with_table(a, b, grid, "SingleParticleGreen::tau")
     }
 
     /// `Self::tau` with the errors of the `caller`, which names it.
-    pub(super) fn tau_as(
+    pub(super) fn tau_with_table(
         &self,
         a: usize,
         b: usize,

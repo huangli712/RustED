@@ -27,7 +27,7 @@ use crate::thermal::plan::{DrawPlan, ThermalGrid};
 use crate::thermal::storage::BasisStorage;
 
 use crate::sampling::gaussian_start;
-use crate::thermal::admission::{admit_draws, draw_all, refused};
+use crate::thermal::admission::{admit_draws, draw_all, refusal};
 use crate::thermal::propagate::propagate;
 
 /// The inputs of a call as its blocks are taken one by one.
@@ -145,7 +145,7 @@ pub(super) fn take_block_ltlm(
     // the Hamiltonian, then the observables, one at a time
     let operators =
         BlockOperators::build(space, h, observables, basis, held, limits, |o, error| {
-            refused("ltlm", o, b, error)
+            refusal("ltlm", o, b, error)
         })?;
     let action = &operators.action;
     let ops = &operators.ops;

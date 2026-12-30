@@ -26,7 +26,7 @@ use crate::thermal::storage::BasisStorage;
 use crate::thermal::tpq::types::{TpqOpts, TpqState};
 
 use crate::sampling::{gaussian_or_basis_start, start_count};
-use crate::thermal::admission::{admit_draws, draw_all, refused};
+use crate::thermal::admission::{admit_draws, draw_all, refusal};
 use crate::thermal::propagate::propagate;
 
 /// The inputs of a call as its blocks are taken one by one.
@@ -151,7 +151,7 @@ pub(super) fn take_block_tpq(
     // the Hamiltonian, then the observables, one at a time
     let operators =
         BlockOperators::build(space, h, observables, basis, held, limits, |o, error| {
-            refused("canonical_tpq", o, b, error)
+            refusal("canonical_tpq", o, b, error)
         })?;
     let action = &operators.action;
     let ops = &operators.ops;

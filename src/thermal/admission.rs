@@ -21,7 +21,7 @@ use crate::thermal::storage::{path, sample_peak};
 /// The refusal of the observable `o` on the block `b`, reported for the
 /// `caller`: what is not a question of memory is reported as an input
 /// the caller cannot take, its cause in the message.
-pub(super) fn refused(caller: &str, o: usize, b: usize, error: Error) -> Error {
+pub(super) fn refusal(caller: &str, o: usize, b: usize, error: Error) -> Error {
     match error {
         Error::CapacityExceeded { .. } => error,
         error => Error::InvalidInput(format!(
@@ -31,10 +31,10 @@ pub(super) fn refused(caller: &str, o: usize, b: usize, error: Error) -> Error {
 }
 
 /// Admit the draws of a block of the `plan` within the `budget` and the
-/// `limits`: the small dense problem of every start vector is refused,
+/// `limits`: the small dense problem of every start vector is refusal,
 /// then the path of the block and the peak of one sample are found,
-/// refused before any large allocation; a peak beyond the limits is
-/// refused; the records of the block are counted before its start
+/// refusal before any large allocation; a peak beyond the limits is
+/// refusal; the records of the block are counted before its start
 /// vectors start. Gives the path of the block, what may be held at once
 /// and the records of the block.
 ///

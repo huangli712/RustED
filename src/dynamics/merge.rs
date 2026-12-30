@@ -16,7 +16,7 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::budget::uncountable;
 use crate::dynamics::reduction::{dynamics_reduction_bytes, reduce_dynamics};
-use crate::sampling::{distinct, splice};
+use crate::sampling::{check_distinct, splice};
 
 /// How `dynamics_merge` names a start vector and its rows.
 const DYNAMICS_WORDS: ShardLabels = ShardLabels {
@@ -108,7 +108,7 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<DynamicalSpectrum, Error
         })
         .collect();
     let width = first.omega.len();
-    distinct(CALLER, &read)?;
+    check_distinct(CALLER, &read)?;
     // the imaginary rows beside the real ones: one finite row of the same
     // shape per inverse temperature
     for (k, part) in parts.iter().enumerate() {
