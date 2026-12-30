@@ -711,7 +711,7 @@ mod tests {
     /// restart, at most `max_basis` products.
     fn check_eight(space: &Space, h: &Expr, block: &BlockBasis, opts: &EigensolverOpts) {
         let start = Instant::now();
-        let dense = dense_spectrum(space, h, block);
+        let dense = dense_spectrum(h, space, block);
         let reference = start.elapsed().as_secs_f64();
         let start = Instant::now();
         let found =

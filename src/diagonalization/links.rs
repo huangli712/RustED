@@ -669,9 +669,9 @@ mod tests {
         use crate::blocks::Parity;
 
         use crate::operators::constant;
-        use crate::testing::{images, three};
+        use crate::testing::{images, modes};
 
-        let space = three();
+        let space = modes(3).0;
         let sector = Sector::new(&space, &[]).expect("sector");
         let blocks = [Parity::Even, Parity::Odd].map(|parity| {
             BlockBasis::Projected(Projection::structured(
