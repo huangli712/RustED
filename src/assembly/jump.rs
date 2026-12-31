@@ -239,7 +239,7 @@ impl<'a, 'c> JumpSearch<'a, 'c> {
             // leaves in the source would make the image leave for two
             // blocks.
             if !column.scan(sector, &terms, col).is_empty() {
-                return Err(self.split());
+                return Err(self.split_error());
             }
             for &(_, state, value) in column.leaks() {
                 let row = target.sector().position(state).ok_or_else(missing)?;
@@ -278,7 +278,7 @@ impl<'a, 'c> JumpSearch<'a, 'c> {
             let part = if let Some((_, target)) = &chosen {
                 image
                     .covered_by(target.as_ref().unwrap_or(&images.start), MAX_LOST_WEIGHT)
-                    .ok_or_else(|| self.uncovered())?
+                    .ok_or_else(|| self.uncovered_error())?
             } else {
                 let Covering { to, columns, part } =
                     self.target_of(&mut images, &mut image, state)?;
@@ -346,12 +346,12 @@ impl<'a, 'c> JumpSearch<'a, 'c> {
                 });
             }
         }
-        found.ok_or_else(|| self.uncovered())
+        found.ok_or_else(|| self.uncovered_error())
     }
 
     /// The image of the source block is split across the blocks or lies
     /// outside all of them.
-    fn uncovered(&self) -> Error {
+    fn uncovered_error(&self) -> Error {
         Error::InvalidInput(format!(
             "{}: the image of block {} is split across blocks or outside the target blocks",
             self.caller, self.source
@@ -360,7 +360,7 @@ impl<'a, 'c> JumpSearch<'a, 'c> {
 
     /// The operator leaves the source block for another sector and keeps
     /// entries in the source: the image lies in two blocks.
-    fn split(&self) -> Error {
+    fn split_error(&self) -> Error {
         Error::InvalidInput(format!(
             "{}: the image of block {} is split across blocks",
             self.caller, self.source

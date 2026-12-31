@@ -56,7 +56,7 @@ mod tests {
     /// Fermions: creation carries the Jordan-Wigner sign of the modes
     /// below, annihilation the sign of the remaining lower modes.
     #[test]
-    fn fermion_signs() {
+    fn creation_and_annihilation_carry_the_jordan_wigner_signs() {
         let ids: Vec<FactorId> = (0..3).map(FactorId::new).collect();
         let space = Space::new(
             ids.iter()
@@ -86,7 +86,7 @@ mod tests {
 
     /// Products act right-to-left and multiply the amplitudes.
     #[test]
-    fn products() {
+    fn products_act_right_to_left_and_multiply_the_amplitudes() {
         let space = Space::new(vec![
             Factor::Boson {
                 site: 0,

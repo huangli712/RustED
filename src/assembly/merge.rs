@@ -10,7 +10,7 @@ use fir::complex::Complex;
 use crate::hilbert::State;
 use crate::operators::{Entry, TransitionTable};
 
-use crate::assembly::compensated::compensated;
+use crate::assembly::compensated::compensated_sum;
 
 /// An application of a term landing outside the sector: its column, the
 /// target state and its value.
@@ -58,7 +58,7 @@ fn merge_by<T, K: Ord>(
         let value = if group.len() == 1 {
             first
         } else {
-            compensated(group.iter().map(|e| unpack(e).1))
+            compensated_sum(group.iter().map(|e| unpack(e).1))
         };
         if value != Complex::ZERO {
             merged.push(pack(key, value));

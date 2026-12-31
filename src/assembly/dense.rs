@@ -173,7 +173,7 @@ impl Expr {
             }
         }
         let table = merge(entries);
-        Ok(Expr::from_terms(terms).with_table(space, sector, table))
+        Ok(Expr::from_terms(terms).with_transitions(space, sector, table))
     }
 }
 
@@ -260,7 +260,7 @@ mod tests {
     use crate::testing::hubbard;
 
     /// Assert two matrices agree entry by entry.
-    fn assert_close(a: &DenseMat, b: &DenseMat, tol: f64) {
+    fn assert_matrices_close(a: &DenseMat, b: &DenseMat, tol: f64) {
         assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
         for i in 0..a.nrows() {
             for j in 0..a.ncols() {
@@ -328,7 +328,7 @@ mod tests {
             .transitions(&space, &fixed, &fixed, 0.0)
             .expect("table")
             .to_csr(fixed.len(), fixed.len());
-        assert_close(&csr.to_dense(), &dense, 1e-15);
+        assert_matrices_close(&csr.to_dense(), &dense, 1e-15);
         csr.check_hermitian().expect("hermitian");
 
         let (space, ids) = fermions(6);
@@ -341,7 +341,7 @@ mod tests {
             .transitions(&space, &from, &to, 0.0)
             .expect("table")
             .to_csr(to.len(), from.len());
-        assert_close(&csr.to_dense(), &dense, 1e-15);
+        assert_matrices_close(&csr.to_dense(), &dense, 1e-15);
     }
 
     /// `{c_a, c^dag_b} = delta_ab` on every state of every sector.
@@ -469,13 +469,13 @@ mod tests {
         );
         for t in [0.0, 0.3, 0.7, 1.1, 2.0] {
             let m = hop.assemble(&space, &sector, &sector, t).expect("assemble");
-            assert_close(&m.adjoint(), &m, 1e-14);
+            assert_matrices_close(&m.adjoint(), &m, 1e-14);
         }
         let real_pair = hermitian_pair(Complex::from(0.5), &[Elem::Number(ids[1])]);
         let m = real_pair
             .assemble(&space, &sector, &sector, 0.0)
             .expect("assemble");
-        assert_close(&m.adjoint(), &m, 1e-14);
+        assert_matrices_close(&m.adjoint(), &m, 1e-14);
     }
 
     /// Projected blocks are `T_to^dag O T_from`; the identity transform
@@ -503,7 +503,7 @@ mod tests {
         let via_identity = hop
             .assemble_projected(&space, &identity, &identity, 0.0)
             .expect("projected");
-        assert_close(&direct, &via_identity, 1e-15);
+        assert_matrices_close(&direct, &via_identity, 1e-15);
 
         let r = 1.0 / 2f64.sqrt();
         let rotation = DenseMat::from_real(2, 2, &[r, r, r, -r]);

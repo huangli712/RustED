@@ -100,7 +100,7 @@ impl<'a> BlockDecomposition<'a> {
     }
 
     /// Structured transforms have disjoint, normalized columns by construction.
-    pub(crate) fn orthonormal(&self, caller: &str) -> Result<(), Error> {
+    pub(crate) fn check_orthonormal(&self, caller: &str) -> Result<(), Error> {
         for (i, block) in self.blocks.iter().enumerate() {
             if let BlockBasis::Projected(projection) = block
                 && matches!(projection.kind(), ProjectionRepr::Dense(_))
@@ -116,8 +116,8 @@ impl<'a> BlockDecomposition<'a> {
 
     /// Once the columns are orthonormal, counting them proves completeness
     /// without enumerating any state outside the given sectors.
-    pub(crate) fn complete(&self, space: &Space, caller: &str) -> Result<(), Error> {
-        self.orthonormal(caller)?;
+    pub(crate) fn check_complete(&self, space: &Space, caller: &str) -> Result<(), Error> {
+        self.check_orthonormal(caller)?;
         if self.blocks.iter().map(BlockBasis::len).sum::<usize>() != space.dim() {
             return Err(Error::InvalidInput(format!(
                 "{caller}: the blocks must be disjoint and cover the space"
@@ -173,11 +173,11 @@ mod tests {
         });
         let partial = BlockDecomposition::new(&space, &blocks[..1], "test").expect("partial");
         assert!(matches!(
-            partial.complete(&space, "test"),
+            partial.check_complete(&space, "test"),
             Err(Error::InvalidInput(_))
         ));
         let all = BlockDecomposition::new(&space, &blocks, "test").expect("both parities");
-        all.complete(&space, "test").expect("complete");
+        all.check_complete(&space, "test").expect("complete");
         let layout = BlockLayout::from_decomposition(all);
         assert_eq!(layout.homes, [0, 0]);
         assert_eq!(layout.dim(), sector.len());

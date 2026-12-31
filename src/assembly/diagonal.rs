@@ -41,10 +41,10 @@ pub(super) fn compressed_diagonal(fock: &FockRows<'_>, transform: &Transform<'_>
             )
         }
         Transform::Images(basis) => {
-            let column_of = basis.column_of();
+            let column_of = basis.columns();
             structured_diagonal(
                 fock,
-                basis.dimension(),
+                basis.len(),
                 |s| column_of[s],
                 |s| basis.coefficient(s),
             )

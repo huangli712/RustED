@@ -34,7 +34,7 @@ impl CompensatedSum {
 /// The sum of the `values` with the rounding of its additions carried
 /// along, real and imaginary parts apart: a small value among large
 /// ones is not lost.
-pub(super) fn compensated(values: impl Iterator<Item = Complex>) -> Complex {
+pub(super) fn compensated_sum(values: impl Iterator<Item = Complex>) -> Complex {
     let mut sum = CompensatedSum::default();
     for z in values {
         sum.add(z);

@@ -228,7 +228,7 @@ mod tests {
         for (seed, basis) in fock_blocks(&space).into_iter().enumerate() {
             let sector = basis.sector();
             if !sector.is_empty() {
-                assert_agree(&space, &h, sector, 0x9E37_79B9_7F4A_7C15 ^ seed as u64);
+                assert_product_close(&space, &h, sector, 0x9E37_79B9_7F4A_7C15 ^ seed as u64);
             }
         }
     }
@@ -239,7 +239,7 @@ mod tests {
     fn the_rows_path_and_the_table_agree_on_a_mixed_space() {
         let (space, ids) = mixed_with_boson();
         let all = Sector::new(&space, &[]).expect("sector");
-        assert_agree(
+        assert_product_close(
             &space,
             &mixed_with_boson_operator(&ids),
             &all,
@@ -323,8 +323,8 @@ mod tests {
             Complex::from_polar(1.0, -0.7),
         );
         let imaginary = hop(Complex::I, -Complex::I);
-        assert_agree(&model.space, &phase, &sector, 0xABCD);
-        assert_agree(&model.space, &imaginary, &sector, 0x1234);
+        assert_product_close(&model.space, &phase, &sector, 0xABCD);
+        assert_product_close(&model.space, &imaginary, &sector, 0x1234);
 
         let x = random(sector.len(), &mut Xorshift64::new(0x5678));
         for expr in [
@@ -350,7 +350,7 @@ mod tests {
 
     /// Both representations of the Hermitian `expr` on the `sector`
     /// multiply a pseudo-random vector as the dense block does.
-    fn assert_agree(space: &Space, expr: &Expr, sector: &Sector, seed: u64) {
+    fn assert_product_close(space: &Space, expr: &Expr, sector: &Sector, seed: u64) {
         let x = random(sector.len(), &mut Xorshift64::new(seed));
         let expected = applied(&dense_block(space, expr, sector), &x);
         for table in [true, false] {

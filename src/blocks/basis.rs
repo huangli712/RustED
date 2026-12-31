@@ -24,7 +24,7 @@ impl BlockBasis {
     pub fn sector(&self) -> &Sector {
         match self {
             BlockBasis::Fock(sector) => sector,
-            BlockBasis::Projected(projection) => projection.from(),
+            BlockBasis::Projected(projection) => projection.sector(),
         }
     }
 
@@ -121,14 +121,14 @@ mod tests {
     /// Projections check the transform shape and report the projected
     /// dimension.
     #[test]
-    fn projection_shape() {
+    fn projections_check_the_transform_shape() {
         let sector = Sector::new(&space(), &[Charge::NFermion(2)]).expect("sector");
         let ok = Projection::new(sector.clone(), DenseMat::from_real(1, 2, &[1.0, 0.0]));
         assert_eq!(ok.expect("projection").len(), 2);
         let bad = Projection::new(sector, DenseMat::zeros(2));
         assert!(matches!(bad, Err(Error::InvalidInput(_))));
         let identity = Projection::identity(Sector::new(&space(), &[]).expect("sector"));
-        assert_eq!((identity.len(), identity.from().len()), (4, 4));
+        assert_eq!((identity.len(), identity.sector().len()), (4, 4));
         assert!(!BlockBasis::Projected(identity).is_empty());
         assert_eq!(
             BlockBasis::Fock(Sector::new(&space(), &[]).expect("sector")).len(),
@@ -145,7 +145,7 @@ mod tests {
         let empty = Sector::new(&space, &[Charge::NFermion(3)]).expect("sector");
         let full = Sector::new(&space, &[]).expect("sector");
         assert!(empty.is_empty() && !full.is_empty());
-        fn refused(found: Result<(), Error>, what: &str) {
+        fn assert_refused(found: Result<(), Error>, what: &str) {
             match found {
                 Err(Error::InvalidInput(message)) => assert_eq!(message, what, "{message}"),
                 Ok(()) => panic!("{what} was expected"),
@@ -153,12 +153,12 @@ mod tests {
             }
         }
         let held = BlockBasis::Fock(full.clone());
-        refused(
+        assert_refused(
             check_block(&BlockBasis::Fock(empty.clone()), "entry"),
             "entry: the block holds no state",
         );
         check_block(&held, "entry").expect("a state");
-        refused(
+        assert_refused(
             check_blocks(
                 &space,
                 &[held.clone(), BlockBasis::Fock(empty.clone())],
@@ -168,7 +168,7 @@ mod tests {
         );
         check_blocks(&space, from_ref(&held), "entry").expect("a state");
         check_blocks(&space, &[], "entry").expect("no block");
-        refused(
+        assert_refused(
             check_sector(&space, &empty, "entry"),
             "entry: the sector holds no state",
         );

@@ -349,7 +349,7 @@ impl<'a> Action<'a> {
             }
             BlockBasis::Projected(projection) => projection,
         };
-        let sector = projection.from();
+        let sector = projection.sector();
         let dim = sector.len();
         let allowances = StorageBounds {
             peak: peak_allowance,
@@ -500,7 +500,7 @@ mod tests {
     /// quadratic form as much, the diagonal, and the identity restricted
     /// back within `1e-14`; a structured block never generates its dense
     /// form.
-    fn check_compressed(space: &Space, expr: &Expr, block: &BlockBasis, seed: u64) {
+    fn assert_compression(space: &Space, expr: &Expr, block: &BlockBasis, seed: u64) {
         let BlockBasis::Projected(projection) = block else {
             panic!("a projected block");
         };
@@ -768,7 +768,7 @@ mod tests {
     /// are within the noise of each other. Three measurements each,
     /// taken in turn, the smallest kept: one measurement alone moves by
     /// a fifth with what else runs on the machine.
-    fn the_split(action: &Action<'_>, x: &[Complex]) {
+    fn timed_split(action: &Action<'_>, x: &[Complex]) {
         let Action::Rows(rows) = action else {
             panic!("the rows path");
         };
@@ -852,7 +852,7 @@ mod tests {
         assert_eq!(found, 1_000_000);
 
         let x = random(sector.len(), &mut Xorshift64::new(0x5EED));
-        the_split(&action, &x);
+        timed_split(&action, &x);
         let start = Instant::now();
         let y = action.apply(&x).expect("apply");
         eprintln!("one product: {:.3} s", start.elapsed().as_secs_f64());
@@ -931,7 +931,7 @@ mod tests {
         assert_eq!(found, 1_000_000);
 
         let x = random(sector.len(), &mut Xorshift64::new(0x5EED));
-        the_split(&action, &x);
+        timed_split(&action, &x);
         let start = Instant::now();
         let y = action.apply(&x).expect("apply");
         eprintln!("one product: {:.3} s", start.elapsed().as_secs_f64());
@@ -1036,15 +1036,15 @@ mod tests {
             let BlockBasis::Projected(projection) = block else {
                 panic!("a structured block");
             };
-            check_compressed(space, h, block, seed);
+            assert_compression(space, h, block, seed);
             match projection.kind() {
                 ProjectionRepr::Orbits(_) => {
                     momenta += 1;
-                    check_compressed(space, &current, block, seed);
+                    assert_compression(space, &current, block, seed);
                 }
                 ProjectionRepr::Images(_) => {
                     parities += 1;
-                    check_compressed(space, &exchange, block, seed);
+                    assert_compression(space, &exchange, block, seed);
                 }
                 ProjectionRepr::Dense(_) => panic!("a dense block came out of `structured`"),
                 ProjectionRepr::Empty => panic!("an empty block came out of `build_blocks`"),
@@ -1054,7 +1054,7 @@ mod tests {
                 }
             }
             if seed % 5 == 1 {
-                check_compressed(space, &n0, block, seed);
+                assert_compression(space, &n0, block, seed);
             }
         }
         assert!(momenta >= 60, "{momenta} momentum blocks");
@@ -1169,12 +1169,12 @@ mod tests {
                 let ProjectionRepr::Images(basis) = projection.kind() else {
                     panic!("images");
                 };
-                let columns = basis.column_of();
+                let columns = basis.columns();
                 let dim = sector.len();
                 assert_eq!(columns.len(), dim);
                 let representatives: Vec<usize> =
                     (0..dim).filter(|&s| basis.represents(s)).collect();
-                assert_eq!(representatives.len(), basis.dimension());
+                assert_eq!(representatives.len(), basis.len());
                 for (a, &s) in representatives.iter().enumerate() {
                     assert_eq!(columns[s], a as u32);
                 }
@@ -1320,7 +1320,7 @@ mod tests {
         for irrep in group.irreps() {
             blocks.extend(
                 group
-                    .project(&irrep)
+                    .projection(&irrep)
                     .expect("subspaces")
                     .into_iter()
                     .map(BlockBasis::Projected),
@@ -1348,7 +1348,7 @@ mod tests {
                 block,
                 BlockBasis::Projected(projection)
                     if matches!(projection.kind(), ProjectionRepr::Dense(_))
-                        && projection.from().len() == 400
+                        && projection.sector().len() == 400
                         && !projection.is_empty()
             )
         });
@@ -1358,10 +1358,10 @@ mod tests {
         let current = ring_current(&model, sites, Spin::Up);
         for (seed, block) in blocks.iter().enumerate() {
             let seed = seed as u64 + 1;
-            check_compressed(space, h, block, seed);
-            check_compressed(space, &n0, block, seed);
+            assert_compression(space, h, block, seed);
+            assert_compression(space, &n0, block, seed);
             if seed % 3 == 1 {
-                check_compressed(space, &current, block, seed);
+                assert_compression(space, &current, block, seed);
             }
         }
     }
@@ -1418,7 +1418,7 @@ mod tests {
                     {
                         short |= basis.orbits.iter().any(|orbit| orbit.path.len() < sites);
                     }
-                    check_compressed(
+                    assert_compression(
                         &space,
                         &h,
                         &block,
@@ -1436,7 +1436,7 @@ mod tests {
             for k in 0..translation.order() {
                 let block = BlockBasis::Projected(translation.projection(k).expect("projection"));
                 if !block.is_empty() {
-                    check_compressed(
+                    assert_compression(
                         &model.space,
                         &model.hamiltonian,
                         &block,

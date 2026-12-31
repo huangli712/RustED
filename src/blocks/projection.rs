@@ -46,12 +46,12 @@ pub(crate) enum ProjectionRepr {
 
 impl ProjectionRepr {
     /// The number of columns held, zero for `Empty`.
-    fn ncolumns(&self) -> usize {
+    fn n_columns(&self) -> usize {
         match self {
             ProjectionRepr::Dense(matrix) => matrix.ncols(),
             ProjectionRepr::Orbits(basis) => basis.orbits.len(),
             ProjectionRepr::Orbits2(basis) => basis.orbits.len(),
-            ProjectionRepr::Images(basis) => basis.dimension(),
+            ProjectionRepr::Images(basis) => basis.len(),
             ProjectionRepr::Empty => 0,
         }
     }
@@ -131,7 +131,7 @@ impl Projection {
     /// structured one, its dense form generated when asked for; a `kind`
     /// without a column gives the empty projection.
     pub(crate) fn structured(from: Sector, kind: ProjectionRepr) -> Projection {
-        let kind = if kind.ncolumns() == 0 {
+        let kind = if kind.n_columns() == 0 {
             ProjectionRepr::Empty
         } else {
             kind
@@ -144,7 +144,7 @@ impl Projection {
     }
 
     /// The projected sector.
-    pub fn from(&self) -> &Sector {
+    pub fn sector(&self) -> &Sector {
         &self.from
     }
 
@@ -158,7 +158,7 @@ impl Projection {
     /// borrowed, and the marks used to check an operator on a
     /// structured block are charged by its caller.
     pub(crate) fn lookup_estimate(&self) -> Option<usize> {
-        let rows = self.from().len();
+        let rows = self.sector().len();
         let (per_row, orbits) = match self.kind() {
             ProjectionRepr::Orbits(basis) => {
                 (3 * size_of::<u32>() + size_of::<i8>(), basis.orbits.len())
@@ -236,7 +236,7 @@ impl Projection {
 
     /// Dimension of the projected subspace, zero for an empty projection.
     pub fn len(&self) -> usize {
-        self.kind.ncolumns()
+        self.kind.n_columns()
     }
 
     /// Whether the projected subspace is empty.
@@ -328,7 +328,7 @@ impl Debug for Projection {
                 f,
                 "Projection {{ from: {:?}, images: a projection of the dimension {} onto the eigenspace of the parity {:?} }}",
                 self.from,
-                basis.dimension(),
+                basis.len(),
                 basis.parity
             ),
             ProjectionRepr::Empty => write!(f, "Projection {{ from: {:?}, empty }}", self.from),
@@ -541,7 +541,7 @@ mod tests {
         // the single fixed state is of the even eigenspace: the odd one
         // is empty
         let odd = ParityBasis::new(Parity::Odd, vec![0], vec![Complex::ONE], &one).expect("images");
-        assert_eq!(odd.dimension(), 0);
+        assert_eq!(odd.len(), 0);
         let empty = Projection::structured(one.clone(), ProjectionRepr::Images(Box::new(odd)));
         assert!(matches!(empty.kind, ProjectionRepr::Empty));
         let orbits = OrbitBasis::new(3, 1, Vec::new(), &one).expect("orbits");
@@ -558,7 +558,7 @@ mod tests {
         // what it holds and what it gives
         assert!(empty.is_empty());
         assert_eq!(empty.len(), 0);
-        assert_eq!(empty.from(), &one);
+        assert_eq!(empty.sector(), &one);
         assert!(empty.held_states().is_empty());
         assert!(empty.dense.get().is_none());
         let caught = catch_unwind(AssertUnwindSafe(|| {

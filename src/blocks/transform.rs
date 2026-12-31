@@ -53,7 +53,7 @@ impl Transform<'_> {
             Transform::Fock(rows) => *rows,
             Transform::Orbits(basis, _) => basis.orbits.len(),
             Transform::Orbits2(basis, _) => basis.orbits.len(),
-            Transform::Images(basis) => basis.dimension(),
+            Transform::Images(basis) => basis.len(),
             Transform::Dense(matrix) => matrix.ncols(),
         }
     }
@@ -106,7 +106,7 @@ impl Transform<'_> {
             Transform::Fock(_) | Transform::Dense(_) => None,
             Transform::Orbits(basis, rows) => Some(held(&basis.tables(*rows).orbit_of)),
             Transform::Orbits2(basis, rows) => Some(held(&basis.tables(*rows).orbit_of)),
-            Transform::Images(basis) => Some(held(basis.column_of())),
+            Transform::Images(basis) => Some(held(basis.columns())),
         }
     }
 
@@ -142,7 +142,7 @@ impl Transform<'_> {
                 })
             }
             Transform::Images(basis) => {
-                let column_of = basis.column_of();
+                let column_of = basis.columns();
                 scatter(total, PARALLEL_ROWS, x, |s| {
                     (column_of[s] != u32::MAX)
                         .then(|| (column_of[s] as usize, basis.coefficient(s)))
@@ -224,7 +224,7 @@ impl Debug for Transform<'_> {
             Transform::Images(basis) => write!(
                 f,
                 "Images({} columns over {} states of the parity {:?})",
-                basis.dimension(),
+                basis.len(),
                 self.states(),
                 basis.parity
             ),
@@ -248,8 +248,10 @@ impl BlockBasis {
             return Some(Transform::Fock(self.sector().len()));
         };
         Some(match projection.kind() {
-            ProjectionRepr::Orbits(orbits) => Transform::Orbits(orbits, projection.from().len()),
-            ProjectionRepr::Orbits2(orbits) => Transform::Orbits2(orbits, projection.from().len()),
+            ProjectionRepr::Orbits(orbits) => Transform::Orbits(orbits, projection.sector().len()),
+            ProjectionRepr::Orbits2(orbits) => {
+                Transform::Orbits2(orbits, projection.sector().len())
+            }
             ProjectionRepr::Images(images) => Transform::Images(images),
             ProjectionRepr::Dense(matrix) => Transform::Dense(matrix),
             ProjectionRepr::Empty => return None,
@@ -413,7 +415,7 @@ fn restrict_images(basis: &ParityBasis, min_rows: usize, z: &[Complex]) -> Vec<C
             basis.coefficient(s).conj() * z[s] + basis.coefficient(t).conj() * z[t]
         }
     };
-    let mut out = vec![Complex::ZERO; basis.dimension()];
+    let mut out = vec![Complex::ZERO; basis.len()];
     #[cfg(feature = "parallel")]
     if total >= min_rows {
         let chunks = total.div_ceil(ROWS);

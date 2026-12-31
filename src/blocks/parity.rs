@@ -124,7 +124,7 @@ impl ParityBasis {
     /// state held is its own column, the states of a pair share the
     /// column of the one met first, the columns numbered by ascending
     /// representative as the transform of the projection numbers them.
-    pub(crate) fn column_of(&self) -> &[u32] {
+    pub(crate) fn columns(&self) -> &[u32] {
         self.column.get_or_init(|| {
             let mut column = vec![u32::MAX; self.image.len()];
             let mut next = 0u32;
@@ -187,7 +187,7 @@ impl ParityBasis {
 
     /// Dimension of the projection: half the states the symmetry moves
     /// and its fixed states of the eigenvalue.
-    pub(crate) fn dimension(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         let sign = self.parity.sign();
         let mut fixed = 0;
         let mut moved = 0;

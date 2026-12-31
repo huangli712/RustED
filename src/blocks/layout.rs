@@ -85,7 +85,7 @@ impl BlockLayout {
         Sector::from_sorted(space, self.union.clone())
     }
 
-    pub(crate) fn fock(&self) -> bool {
+    pub(crate) fn is_fock(&self) -> bool {
         self.blocks
             .iter()
             .all(|block| matches!(block, BlockBasis::Fock(_)))

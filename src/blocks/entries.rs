@@ -45,7 +45,7 @@ impl<'a> BlockEntries<'a> {
         let transform = block.view()?;
         let representatives = match &transform {
             Transform::Images(basis) => {
-                let mut representatives = Vec::with_capacity(basis.dimension());
+                let mut representatives = Vec::with_capacity(basis.len());
                 representatives.extend((0..basis.image.len()).filter(|&s| basis.represents(s)));
                 representatives
             }
@@ -124,7 +124,7 @@ impl<'a> BlockEntries<'a> {
                 }
             }
             Transform::Images(basis) => {
-                let col = basis.column_of()[row];
+                let col = basis.columns()[row];
                 if col != u32::MAX {
                     visit(col as usize, basis.coefficient(row));
                 }

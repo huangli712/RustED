@@ -429,7 +429,7 @@ mod tests {
     /// the transition table, the spectrum on it is that of the dense
     /// 2x2 matrix, and `c_0 + c_0^dag` leaves it twice.
     #[test]
-    fn the_constrained_space_of_two_modes() {
+    fn the_hopping_keeps_the_constrained_one_particle_space_and_c_0_plus_c_0_dagger_leaves_it() {
         let space = modes(2).0;
         let (a, b) = (FactorId::new(0), FactorId::new(1));
         let sector = Sector::from_states(&space, vec![0b01, 0b10]).expect("sector");
@@ -510,7 +510,7 @@ mod tests {
     /// pairs, on either side of the block.
     #[test]
     fn a_sector_without_a_state_is_refused() {
-        fn refused<T>(found: Result<T, Error>, what: &str) {
+        fn assert_refused<T>(found: Result<T, Error>, what: &str) {
             match found {
                 Err(Error::InvalidInput(message)) => {
                     assert!(message.contains(what), "{message}")
@@ -523,27 +523,27 @@ mod tests {
         let h = one(Elem::Number(ids[0]));
         let empty = BlockBasis::Fock(sector(&space, 3));
         let full = BlockBasis::Fock(sector(&space, 1));
-        refused(
+        assert_refused(
             h.transitions(&space, empty.sector(), full.sector(), 0.0),
             "Expr::transitions: the sector holds no state",
         );
-        refused(
+        assert_refused(
             h.transitions(&space, full.sector(), empty.sector(), 0.0),
             "Expr::transitions: the sector holds no state",
         );
-        refused(
+        assert_refused(
             h.assemble(&space, empty.sector(), full.sector(), 0.0),
             "Expr::transitions: the sector holds no state",
         );
-        refused(
+        assert_refused(
             h.assemble_projected(&space, &empty, &full, 0.0),
             "Expr::assemble_projected: the block holds no state",
         );
-        refused(
+        assert_refused(
             h.check_hermitian(&space, empty.sector(), 0.0),
             "Expr::transitions: the sector holds no state",
         );
-        refused(
+        assert_refused(
             leaks(&space, empty.sector(), from_ref(&h)),
             "assembly::leaks: the sector holds no state",
         );
