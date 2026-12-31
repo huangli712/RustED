@@ -18,7 +18,7 @@ use crate::impurity::bath::ImpurityBath;
 use crate::impurity::input::ImpurityInput;
 use crate::thermal::ThermalState;
 
-use crate::impurity::dyson::{dyson, real_axis};
+use crate::impurity::dyson::{dyson, real_axis_self_energy};
 
 /// What the solve of `LowEnergySolver` kept, and what certifies it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -186,8 +186,8 @@ pub(super) fn complete(
     occupations: impl FnOnce() -> Result<Vec<f64>, Error>,
 ) -> Result<ImpurityOutput, Error> {
     check_green(input, &g_iw, &g_omega)?;
-    let a_omega = spectral(&g_omega);
-    let sigma_omega = real_axis(input, &bath, &g_omega)?;
+    let a_omega = spectral_function(&g_omega);
+    let sigma_omega = real_axis_self_energy(input, &bath, &g_omega)?;
     let sigma_iw = dyson(input, &bath.matsubara(input)?, &g_iw)?;
     let result = ImpurityOutput {
         g_iw,
@@ -207,7 +207,7 @@ pub(super) fn complete(
 
 /// `A = (G^R† - G^R) / (2 pi i)`. Only diagonal entries reduce to
 /// `-Im G^R_aa / pi` for a general complex retarded Green's function.
-fn spectral(ret: &[DenseMat]) -> Vec<DenseMat> {
+fn spectral_function(ret: &[DenseMat]) -> Vec<DenseMat> {
     ret.iter()
         .map(|green| {
             let mut out = DenseMat::zeros(green.nrows());
@@ -235,7 +235,7 @@ mod tests {
         green.set(1, 1, Complex::new(0.0, -2.0));
         green.set(0, 1, Complex::ONE);
         green.set(1, 0, -Complex::ONE);
-        let weight = &spectral(&[green])[0];
+        let weight = &spectral_function(&[green])[0];
         assert!((weight.get(0, 0) - Complex::from(1.0 / PI)).abs() < 1e-14);
         assert!((weight.get(1, 1) - Complex::from(2.0 / PI)).abs() < 1e-14);
         assert!((weight.get(0, 1) - Complex::new(0.0, 1.0 / PI)).abs() < 1e-14);

@@ -97,7 +97,7 @@ impl ImpuritySolver for FullSpectrumSolver {
             input
                 .modes
                 .iter()
-                .map(|mode| state.n(*mode))
+                .map(|mode| state.occupation(*mode))
                 .collect::<Result<Vec<f64>, Error>>()
         })?;
         found.lehmann = Some(lehmann);
@@ -391,7 +391,7 @@ mod tests {
             .zip(on_mode)
             .map(|(&energy, w)| w * fermi(energy))
             .sum();
-        assert!((thermal.n(ids[0]).expect("the occupation") - occupation).abs() < 1e-12);
+        assert!((thermal.occupation(ids[0]).expect("the occupation") - occupation).abs() < 1e-12);
         assert!((output.occupations[0] - occupation).abs() < 1e-12);
         // the impurity with its bath, as the solver builds it
         let problem = impurity_problem(&input).expect("the problem");

@@ -785,7 +785,7 @@ mod tests {
     /// function the Lorentzian of the broadening and its self-energy the
     /// level; no frequency asked for gives no matrix.
     #[test]
-    fn the_real_axis_of_an_occupied_level() {
+    fn an_occupied_level_has_its_bare_retarded_function() {
         let (beta, n) = (8.0, 16);
         let (space, ids) = modes(1);
         let omega = [-2.5, -1.0, -0.4, 0.0, 1.3];

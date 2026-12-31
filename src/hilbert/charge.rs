@@ -470,7 +470,7 @@ mod tests {
             })
             .collect();
         let space = Space::new(factors).expect("Space::new");
-        let err = Sector::fermion_parity(&space, true).expect_err("too large");
+        let err = Sector::from_fermion_parity(&space, true).expect_err("too large");
         assert!(
             matches!(
                 err,
@@ -506,8 +506,8 @@ mod tests {
                 })
                 .collect();
             let space = Space::new(factors).expect("Space::new");
-            let even = Sector::fermion_parity(&space, true).expect("even");
-            let odd = Sector::fermion_parity(&space, false).expect("odd");
+            let even = Sector::from_fermion_parity(&space, true).expect("even");
+            let odd = Sector::from_fermion_parity(&space, false).expect("odd");
             assert_eq!(even.len() + odd.len(), space.dim());
             assert_eq!(even.len(), 1 << (modes - 1));
             assert_eq!(odd.len(), 1 << (modes - 1));
@@ -546,11 +546,15 @@ mod tests {
         // two fermions, three boson levels and two spin states
         let expected = 2 * 3 * 2;
         assert_eq!(
-            Sector::fermion_parity(&space, true).expect("even").len(),
+            Sector::from_fermion_parity(&space, true)
+                .expect("even")
+                .len(),
             expected
         );
         assert_eq!(
-            Sector::fermion_parity(&space, false).expect("odd").len(),
+            Sector::from_fermion_parity(&space, false)
+                .expect("odd")
+                .len(),
             expected
         );
     }

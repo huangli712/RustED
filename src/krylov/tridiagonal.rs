@@ -18,7 +18,7 @@ use crate::krylov::{LanczosBasis, Product};
 
 use crate::krylov::check_krylov;
 use crate::krylov::product::{check_space, check_start, image};
-use crate::vector::{orthogonalize, project, scale};
+use crate::vector::{orthogonalize, project_out, scale};
 
 /// A coupling below this many machine epsilons of the scale of the
 /// tridiagonal matrix, or of the norm of the vector it was taken from,
@@ -291,8 +291,8 @@ fn tridiagonalized(
     // the start vector on the complement of the deflating vectors
     let mut first: Vec<Complex> = start.to_vec();
     let whole = slice_norm(start);
-    project(&mut first, deflate);
-    project(&mut first, deflate);
+    project_out(&mut first, deflate);
+    project_out(&mut first, deflate);
     let norm_start = slice_norm(&first);
     if norm_start <= DEFLATED * whole {
         return Err(Error::InvalidInput(format!(
@@ -322,10 +322,10 @@ fn tridiagonalized(
         );
         // the basis is kept whole: the new direction is orthogonal to
         // every vector of it and to the deflating vectors, twice
-        project(&mut w, &basis);
-        project(&mut w, &basis);
-        project(&mut w, deflate);
-        project(&mut w, deflate);
+        project_out(&mut w, &basis);
+        project_out(&mut w, &basis);
+        project_out(&mut w, deflate);
+        project_out(&mut w, deflate);
         let beta = slice_norm(&w);
         alphas.push(alpha);
         if beta <= BREAKDOWN * scale(alpha, betas.last()) {

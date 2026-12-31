@@ -100,7 +100,7 @@ pub struct ImpurityInput<'a> {
 impl ImpurityInput<'_> {
     /// Validate the physical input before discretization or a custom solve.
     /// Only a grid fit with off-diagonal data needs a matrix star.
-    pub(crate) fn check(&self) -> Result<bool, Error> {
+    pub(crate) fn check_needs_matrix_star(&self) -> Result<bool, Error> {
         let orbitals = self.modes.len();
         check_beta("impurity solver", self.beta)?;
         if !self.mu.is_finite() {
@@ -236,7 +236,10 @@ mod tests {
             omega: &[],
             eta: 0.0,
         };
-        assert!(matches!(input.check(), Err(Error::InvalidInput(_))));
+        assert!(matches!(
+            input.check_needs_matrix_star(),
+            Err(Error::InvalidInput(_))
+        ));
     }
 
     #[test]

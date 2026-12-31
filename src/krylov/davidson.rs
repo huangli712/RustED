@@ -27,7 +27,7 @@ use crate::dense::eigh;
 use crate::krylov::admission::{admit, check, complement, retained};
 use crate::krylov::product::image;
 use crate::krylov::verification::verified;
-use crate::vector::project;
+use crate::vector::project_out;
 
 #[cfg(test)]
 use crate::krylov::verification::note_pass;
@@ -91,7 +91,7 @@ impl Search<'_> {
         let block = opts.davidson_block_size.min(opts.n_eigen).min(m);
         // the range of the diagonal gives the floor of the denominators
         if diagonal.iter().any(|d| !d.is_finite()) {
-            return Err(stuck(tally));
+            return Err(not_converged(tally));
         }
         let highest = diagonal.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let lowest = diagonal.iter().copied().fold(f64::INFINITY, f64::min);
@@ -121,7 +121,7 @@ impl Search<'_> {
                 let (v, image) = subspace.ritz_vector_with_image(&y, i);
                 let residual = residual_norm(&v, &image, theta);
                 if !residual.is_finite() {
-                    return Err(stuck(tally));
+                    return Err(not_converged(tally));
                 }
                 residuals.push(residual);
                 converged.push(residual <= opts.tolerance);
@@ -218,7 +218,7 @@ impl Search<'_> {
                 }
                 let t = precondition(r, diagonal, thetas[j], floor, range);
                 if t.iter().any(|z| !z.is_finite()) {
-                    return Err(stuck(tally));
+                    return Err(not_converged(tally));
                 }
                 if let Some(v) = orthogonalized(t, deflate, subspace.basis(), &added) {
                     added.push(v);
@@ -279,7 +279,7 @@ impl Search<'_> {
                 }
                 _ => self
                     .fresh(self.deflate, subspace.basis(), &[], rng)
-                    .ok_or_else(|| stuck(tally))?,
+                    .ok_or_else(|| not_converged(tally))?,
             };
             let image = self.product(&vector, tally)?;
             subspace.push(vector, image);
@@ -499,7 +499,7 @@ fn pass(
 
 /// `Error::NotConverged` for a number that is not finite: the residual
 /// is not one either.
-fn stuck(tally: &Tally) -> Error {
+fn not_converged(tally: &Tally) -> Error {
     Error::NotConverged {
         iterations: tally.products,
         residual: f64::INFINITY,
@@ -572,8 +572,8 @@ fn orthogonalized(
 ) -> Option<Vec<Complex>> {
     let before = slice_norm(&v);
     for group in [deflate, basis, others] {
-        project(&mut v, group);
-        project(&mut v, group);
+        project_out(&mut v, group);
+        project_out(&mut v, group);
     }
     let after = slice_norm(&v);
     if before == 0.0 || after < COLLAPSE * before {
@@ -581,7 +581,7 @@ fn orthogonalized(
     }
     slice_normalize(&mut v);
     for group in [deflate, basis, others] {
-        project(&mut v, group);
+        project_out(&mut v, group);
     }
     slice_normalize(&mut v);
     Some(v)
@@ -719,7 +719,7 @@ mod tests {
         let found = davidson(400, matvec, &diagonal, &opts).expect("davidson");
         eprintln!(
             "the ring: {} products in {:.2} s, the residuals {:?}",
-            found.iterations(),
+            found.products(),
             start.elapsed().as_secs_f64(),
             found.residuals()
         );
@@ -815,12 +815,12 @@ mod tests {
                 recorded[0].1 > 0 && recorded[1].1 > 0,
                 "seed {seed}: {recorded:?}"
             );
-            assert_eq!(found.iterations(), recorded[0].0 + recorded[1].0);
+            assert_eq!(found.products(), recorded[0].0 + recorded[1].0);
             eprintln!(
                 "seed {seed}: the passes {:?}, the accepted residual {:.3e}, {} products",
                 recorded,
                 found.residuals()[0],
-                found.iterations()
+                found.products()
             );
         }
         forget_passes();
@@ -843,7 +843,7 @@ mod tests {
         let recorded = passes_run();
         assert_eq!(recorded.len(), 1);
         assert_eq!(recorded[0].1, 0);
-        assert_eq!(found.iterations(), recorded[0].0);
+        assert_eq!(found.products(), recorded[0].0);
     }
 
     /// A start vector inside an invariant subspace of more dimensions
@@ -868,7 +868,7 @@ mod tests {
         let found = davidson(dim, product_by(&a), &diagonal_of(&a), &opts).expect("rescued");
         assert!((found.eigenvalues()[0] - expected[0]).abs() <= 1e-9);
         assert!(found.residuals()[0] <= opts.tolerance);
-        assert!(found.iterations() >= MIN_KRYLOV);
+        assert!(found.products() >= MIN_KRYLOV);
         let recorded = passes_run();
         assert_eq!(recorded.len(), 2);
         assert!(recorded[0].1 > 0, "the main search restarted: {recorded:?}");
@@ -881,7 +881,7 @@ mod tests {
     /// less refuses the main search; no subspace at all is refused. The
     /// main search starts on the lowest eigenvectors.
     #[test]
-    fn the_budget_boundaries_of_the_two_passes() {
+    fn the_two_passes_have_their_budget_boundaries() {
         let dim = 30;
         let vector = dim * size_of::<Complex>();
         for (n_eigen, block) in [(1usize, 1usize), (2, 2), (3, 3)] {
@@ -982,7 +982,7 @@ mod tests {
                     for (x, y) in found.eigenvalues().iter().zip(&expected) {
                         assert!((x - y).abs() <= 1e-9, "{x} against {y}");
                     }
-                    assert_eq!(found.iterations(), recorded[0].0 + recorded[1].0);
+                    assert_eq!(found.products(), recorded[0].0 + recorded[1].0);
                 }
                 Err(Error::NotConverged { iterations, .. }) => {
                     assert_eq!(iterations, recorded[0].0 + recorded[1].0);
@@ -1229,7 +1229,7 @@ mod tests {
     /// eigenvalues those of the Lanczos search within `1e-9`: the order
     /// 200 with one and four pairs and blocks of one to three vectors.
     #[test]
-    fn matches_the_dense_spectrum_and_lanczos() {
+    fn davidson_matches_the_dense_spectrum_and_lanczos() {
         let n = 200;
         let a = hermitian(n, false, &mut Xorshift64::new(77));
         let diagonal = diagonal_of(&a);

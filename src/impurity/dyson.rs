@@ -73,7 +73,7 @@ pub(crate) fn dyson(
 ///
 /// # Errors
 /// Returns the errors of the bath evaluation and of the self-energy.
-pub(super) fn real_axis(
+pub(super) fn real_axis_self_energy(
     input: &ImpurityInput,
     bath: &ImpurityBath,
     ret: &[DenseMat],

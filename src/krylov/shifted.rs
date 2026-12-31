@@ -214,7 +214,7 @@ mod tests {
     /// basis short of the certificate, a shift on a Ritz value, and the
     /// inputs of `arnoldi_resolvent`.
     #[test]
-    fn what_is_refused() {
+    fn unusable_budgets_and_shifts_are_refused() {
         let (wide, right, zs) = hermitian_case();
         let opts = ArnoldiOpts {
             krylov: 3,

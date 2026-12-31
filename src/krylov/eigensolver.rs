@@ -137,7 +137,7 @@ impl Eigenpairs {
 
     /// Number of products of the recurrence, the thick restarts and the
     /// verification pass included.
-    pub fn iterations(&self) -> usize {
+    pub fn products(&self) -> usize {
         self.iterations
     }
 

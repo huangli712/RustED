@@ -231,7 +231,7 @@ mod tests {
         )
         .expect("found");
         assert_eq!(found.eigenvalues(), [1.0, 2.0]);
-        assert_eq!(found.iterations(), 8);
+        assert_eq!(found.products(), 8);
         assert_eq!(admissions.get(), (opts.budget - 512, 512));
         assert_eq!(verification_starts(), 1);
 
@@ -268,7 +268,7 @@ mod tests {
         )
         .expect("found");
         assert_eq!(found.eigenvalues(), [1.0, 4.0]);
-        assert_eq!(found.iterations(), 5);
+        assert_eq!(found.products(), 5);
 
         // a verification that does not converge: the products of the two passes
         let found = verified(

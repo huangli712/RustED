@@ -26,7 +26,7 @@ use crate::krylov::admission::{admit, check, complement, retained};
 use crate::krylov::product::image;
 use crate::krylov::ritz::{eigen_pair_is_exact, projection, ritz, ritz_vector, true_residual};
 use crate::krylov::verification::verified;
-use crate::vector::{fresh_unit, orthogonalize, project, scale};
+use crate::vector::{fresh_unit, orthogonalize, project_out, scale};
 
 #[cfg(test)]
 use crate::krylov::verification::note_pass;
@@ -127,7 +127,7 @@ impl Search<'_> {
             }
             // the rounding that left the complement along the way
             if !deflate.is_empty() {
-                project(&mut w, deflate);
+                project_out(&mut w, deflate);
             }
             let beta = orthogonalize(&mut w, &basis);
             alphas.push(alpha);
@@ -259,7 +259,7 @@ impl Search<'_> {
             } else {
                 // the residual vector, orthogonal to the retained vectors
                 // once more
-                project(&mut v, &basis);
+                project_out(&mut v, &basis);
                 slice_normalize(&mut v);
             }
             session.tally.restarts += 1;
@@ -657,7 +657,7 @@ mod tests {
     /// Assert the Lanczos eigenpairs are the lowest dense ones within
     /// `tol`, the vectors equal up to a phase, and the reported
     /// residuals are the true ones.
-    fn assert_lowest(
+    fn assert_lowest_with_vectors(
         found: &Eigenpairs,
         expected: &[f64],
         vectors: &[Vec<Complex>],
@@ -698,7 +698,7 @@ mod tests {
     /// The lowest Ritz pairs are the lowest dense eigenpairs of random
     /// Hermitian matrices, real and complex.
     #[test]
-    fn matches_the_dense_spectrum() {
+    fn lanczos_matches_the_dense_spectrum() {
         let mut rng = Xorshift64::new(17);
         for real in [true, false] {
             let a = hermitian(30, real, &mut rng);
@@ -710,7 +710,7 @@ mod tests {
                 ..Default::default()
             };
             let found = lanczos(30, &matvec, &opts).expect("lanczos");
-            assert_lowest(&found, &expected, &vectors, &matvec, 1e-12);
+            assert_lowest_with_vectors(&found, &expected, &vectors, &matvec, 1e-12);
         }
     }
 
@@ -842,7 +842,7 @@ mod tests {
                 ..Default::default()
             };
             let found = lanczos(dim, matvec, &opts).expect("lanczos");
-            assert_lowest(&found, &expected, &vectors, &matvec, 1e-12);
+            assert_lowest_with_vectors(&found, &expected, &vectors, &matvec, 1e-12);
         }
     }
 
@@ -871,7 +871,7 @@ mod tests {
         };
         let found = lanczos(dim, matvec, &opts).expect("lanczos");
         assert!((found.eigenvalues()[0] - 0.5).abs() < 1e-14);
-        assert!(found.iterations() > 2);
+        assert!(found.products() > 2);
         assert!((found.eigenvector(0)[4].abs() - 1.0).abs() < 1e-10);
     }
 
@@ -1022,7 +1022,7 @@ mod tests {
         let found = lanczos(dim, matvec, &opts).expect("lanczos");
         eprintln!(
             "lanczos: {} iterations in {:.3} s, residuals {:?}",
-            found.iterations(),
+            found.products(),
             start.elapsed().as_secs_f64(),
             found.residuals()
         );
@@ -1038,7 +1038,7 @@ mod tests {
         let (expected, vectors) = dense_lowest(&dense, 5);
         eprintln!("dense spectrum in {:.1} s", start.elapsed().as_secs_f64());
         let matvec = |x: &[Complex]| dense_lowest_product(&dense, x);
-        assert_lowest(&found, &expected, &vectors, &matvec, 1e-12);
+        assert_lowest_with_vectors(&found, &expected, &vectors, &matvec, 1e-12);
     }
 
     /// The product by the dense matrix `a`.
@@ -1148,7 +1148,7 @@ mod tests {
             assert_eq!(passes()[0], (iterations, 0), "case {index}");
             assert_eq!(bits(found.eigenvalues()), golden[..n_eigen], "case {index}");
             assert_eq!(bits(found.residuals()), golden[n_eigen..], "case {index}");
-            assert_eq!(found.iterations(), iterations, "case {index}");
+            assert_eq!(found.products(), iterations, "case {index}");
         }
     }
 
@@ -1185,9 +1185,9 @@ mod tests {
             let recorded = passes();
             assert_eq!(recorded.len(), 2, "dimension {dim}");
             assert!(recorded[0].1 > 0, "the main search thick-restarted");
-            assert_eq!(found.iterations(), recorded[0].0 + recorded[1].0);
+            assert_eq!(found.products(), recorded[0].0 + recorded[1].0);
             // `U(7)` for the main search, `U(6)` for the verification one
-            assert!(found.iterations() <= u(7, 1) + u(6, 1));
+            assert!(found.products() <= u(7, 1) + u(6, 1));
             assert!((found.eigenvalues()[0] - expected[0]).abs() <= 1e-9);
             assert!(found.residuals()[0] <= opts.tolerance);
             assert!((found.eigenvalues()[0] - plain.eigenvalues()[0]).abs() <= 1e-9);
@@ -1199,7 +1199,7 @@ mod tests {
     /// vectors and keeps six at a restart, the verification search ten
     /// and five; the three lowest eigenvalues are the dense ones.
     #[test]
-    fn the_restarted_search_of_three_pairs_on_the_ring() {
+    fn the_restarted_search_finds_three_pairs_of_the_ring() {
         let model = hubbard_chain(6, 1.0, 4.0, 2.0).expect("model");
         let sector =
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
@@ -1239,7 +1239,7 @@ mod tests {
         let recorded = passes();
         assert_eq!(recorded.len(), 2);
         assert!(recorded[0].1 > 0);
-        assert_eq!(found.iterations(), recorded[0].0 + recorded[1].0);
+        assert_eq!(found.products(), recorded[0].0 + recorded[1].0);
         for (x, y) in found.eigenvalues().iter().zip(&expected) {
             assert!((x - y).abs() <= 1e-9, "{x} against {y}");
         }
@@ -1314,7 +1314,7 @@ mod tests {
     /// the bytes asked against the budget; no verification start, no
     /// verification product before the refusal.
     #[test]
-    fn the_budget_boundaries_of_the_trapped_model() {
+    fn the_trapped_model_has_its_budget_boundaries() {
         let dim = 30;
         let matvec = diagonal_product(trap());
         let vector = dim * size_of::<Complex>();
@@ -1473,7 +1473,7 @@ mod tests {
         let found = lanczos(dim, &matvec, &opts).expect("rescued");
         assert!((found.eigenvalues()[0] - expected[0]).abs() <= 1e-9);
         assert!(found.residuals()[0] <= opts.tolerance);
-        assert!(found.iterations() >= MIN_KRYLOV);
+        assert!(found.products() >= MIN_KRYLOV);
         let recorded = passes();
         assert_eq!(recorded.len(), 2);
         assert!(recorded[0].1 > 0);
@@ -1507,7 +1507,7 @@ mod tests {
             assert_eq!(recorded.len(), 2, "seed {seed}");
             assert!(recorded[0].1 > 0, "seed {seed}: the main search restarted");
             assert!(
-                found.iterations() > recorded[0].0,
+                found.products() > recorded[0].0,
                 "seed {seed}: the verification added its products"
             );
         }
@@ -1526,7 +1526,7 @@ mod tests {
         let recorded = passes();
         assert_eq!(recorded.len(), 1);
         assert_eq!(recorded[0].1, 0);
-        assert_eq!(found.iterations(), recorded[0].0);
+        assert_eq!(found.products(), recorded[0].0);
     }
 
     /// Two eigenpairs of a start trapped in a ten-dimensional invariant
@@ -1594,7 +1594,7 @@ mod tests {
     /// converges to `2.0`; the verification search, started elsewhere,
     /// gives `1.9`.
     #[test]
-    fn a_hamiltonian_built_against_the_internal_start() {
+    fn a_hamiltonian_against_the_start_is_rescued() {
         let dim = 30;
         let vector = dim * size_of::<Complex>();
         let mut diagonal = vec![2.0, 2.0, 2.5, 2.9, 3.0, 3.5, 4.0, 4.5, 4.9];

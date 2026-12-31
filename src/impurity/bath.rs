@@ -29,7 +29,7 @@ pub enum ImpurityBath {
 impl ImpurityBath {
     /// Select the bath from the validated input and its fitting axis.
     pub(super) fn discretize(input: &ImpurityInput) -> Result<Self, Error> {
-        let off_diagonal = input.check()?;
+        let off_diagonal = input.check_needs_matrix_star()?;
         match &input.bath {
             BathMethod::MatrixStar(levels) => {
                 Ok(Self::MatrixStar(MatrixStarBath::from_star(levels)?))

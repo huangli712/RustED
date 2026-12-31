@@ -67,7 +67,7 @@ impl Sector {
     /// # Errors
     /// Returns `Error::CapacityExceeded` when the state list would
     /// exceed the budget of 2 GiB.
-    pub fn fermion_parity(space: &Space, even: bool) -> Result<Sector, Error> {
+    pub fn from_fermion_parity(space: &Space, even: bool) -> Result<Sector, Error> {
         Ok(Sector::from_sorted(
             space,
             states_by_fermion_parity(space, even)?,
@@ -361,7 +361,7 @@ mod tests {
             assert_eq!(sorted.position(s), Some(i));
         }
         for even in [true, false] {
-            let parity = Sector::fermion_parity(&space, even).expect("parity");
+            let parity = Sector::from_fermion_parity(&space, even).expect("parity");
             assert!(parity.ranking.is_none());
             for (i, &s) in parity.states().iter().enumerate() {
                 assert_eq!(parity.position(s), Some(i));

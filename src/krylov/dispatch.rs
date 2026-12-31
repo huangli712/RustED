@@ -54,7 +54,7 @@ mod tests {
     /// `dispatch` is the one of the entry of the method, for the Lanczos
     /// method without a diagonal and for the Davidson one with it.
     #[test]
-    fn passes_the_request_to_the_method() {
+    fn dispatch_passes_the_request_to_the_method() {
         let a = hermitian(20, false, &mut Xorshift64::new(3));
         let diagonal = diagonal_of(&a);
         let opts = EigensolverOpts {

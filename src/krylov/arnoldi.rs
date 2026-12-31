@@ -409,7 +409,7 @@ pub(super) mod tests {
     /// another length than the space, zero or not finite, and a product
     /// of another length.
     #[test]
-    fn what_is_refused() {
+    fn unusable_starts_and_products_are_refused() {
         let (wide, right, _) = hermitian_case();
         let zero = vec![Complex::ZERO; 60];
         let short = |_: &[Complex]| Ok(vec![Complex::ZERO; 59]);

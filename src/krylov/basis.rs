@@ -171,7 +171,7 @@ mod tests {
     /// norm of the start, and `expand` forms `sum_j c_j q_j` in the order
     /// of the basis, refusing coordinates of another length.
     #[test]
-    fn the_accessors_and_the_expansion() {
+    fn the_basis_is_orthonormal_and_expands_in_order() {
         let mut rng = Xorshift64::new(2026_1206);
         let a = hermitian(12, false, &mut rng);
         let b = random(12, &mut rng);

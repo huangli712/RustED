@@ -218,7 +218,7 @@ mod tests {
 
     /// Every state is at the position of its bits, a state of other
     /// weights or with a bit outside the groups is refused.
-    fn check(ranking: &Ranking, bits: u32) {
+    fn assert_positions(ranking: &Ranking, bits: u32) {
         let expected = states(&ranking.masks, &ranking.weights, bits);
         assert_eq!(ranking.union + 1, 1 << bits);
         for (i, &s) in expected.iter().enumerate() {
@@ -238,11 +238,11 @@ mod tests {
         let space = mixed(3, 3, 2);
         let ranges = vec![(0, 1); 8];
         let ranking = Ranking::new(&space, &ranges, &[(2, 1, 1)]).expect("ranking");
-        check(&ranking, 8);
+        assert_positions(&ranking, 8);
         let ranking = Ranking::new(&space, &ranges, &[(0, 0, 2)]).expect("ranking");
-        check(&ranking, 8);
+        assert_positions(&ranking, 8);
         let ranking = Ranking::new(&space, &ranges, &[(3, 3, 0)]).expect("ranking");
-        check(&ranking, 8);
+        assert_positions(&ranking, 8);
     }
 
     /// A boson of any number of levels, a spin above `1/2`, a slot that
@@ -280,14 +280,14 @@ mod tests {
             ([3, 4, 5].map(bit).to_vec(), 1),
         ];
         let ranking = Ranking::from_groups(&groups);
-        check(&ranking, 6);
+        assert_positions(&ranking, 6);
         let groups = vec![
             (vec![bit(0), bit(4)], 1),
             (vec![bit(1)], 1),
             (vec![bit(2), bit(3), bit(5)], 2),
         ];
         let ranking = Ranking::from_groups(&groups);
-        check(&ranking, 6);
+        assert_positions(&ranking, 6);
     }
 
     /// The binomial table holds the coefficients up to `C(128, 64)`
