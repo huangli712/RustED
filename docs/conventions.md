@@ -5045,3 +5045,47 @@ interface do not change; the paths of the private modules do.
    function, is in `impurity/output.rs`, its only consumer.
  * `impurity/dispatch.rs`, `SolverMode` and `solve_impurity`, is in
    `impurity/solver.rs` with the `ImpuritySolver` protocol.
+
+### Test helpers (2026-12-31)
+
+A helper that two test modules need lives in `src/testing/`; a test
+module does not define again what `testing` exports, and a helper of
+one test module stays next to it. The helpers of `testing` that several
+modules had rewritten are added, and the ones that were too narrow are
+generalized:
+
+| Helper | Change |
+| --- | --- |
+| `space::sector(space, k)` | was `sector_of_two(space)`, the sector of two particles |
+| `space::hubbard_sites(n)`, `hubbard_site()` | the space of `n` Hubbard sites; `hubbard_site` is the one of a site |
+| `space::whole_sector(space)` | the whole space as one sector |
+| `blocks::whole_block(space)` | the whole space as one Fock block |
+| `blocks::sharded_chain(sites, particles)` | was the 6-site chain with 1 to 4 particles |
+| `space::mixed_with_boson(n_max, s2)` | was a boson of `n_max = 1` and a spin 1/2 |
+| `operators::one`, `sminus`, `sz_pair`, `zeeman` | a single element, `S^-`, `S^z_i S^z_j`, the Zeeman term of a site |
+| `operators::dense_lowest_with_vectors` | the `n_eigen` lowest eigenpairs, vectors included |
+| `close::assert_lowest_with_vectors` | `assert_lowest` and the vectors equal up to a phase |
+| `close::assert_columns_orthonormal` | `m^dag m` is the identity within a tolerance |
+| `states::spectrum_of(h, space, blocks)`, `thermal_on(h, space, blocks, beta)` | the inputs explicit; `spectrum` and `thermal` take a `Model` and the Fock blocks |
+| `states::rows_bytes(expr, space, sector)` | the bytes of the rows path, next to `table_bytes` |
+| `symmetry::pairs_of(model, sites)`, `sectors_of_sz(space)` | the pairs of a Hubbard model, the non-empty sectors of `2 S^z` |
+| `reference::random_unit`, `block_diagonal`, `defects`, `sambe_matrix` | a unit random vector, a block diagonal operator with a trapped subspace, the defects of an eigendecomposition, the matrix of the Floquet Hamiltonian in the Sambe space |
+| `models::core_shell_atom(u, mu)`, `two_site_ring(u)` | the X-ray atom over a core shell, the ring of two Hubbard sites of the X-ray references |
+| `fixtures::table(value)`, `text(value)`, `table_of(text)` | the table or the text of a value, the table of the text of a fixture |
+| `fixtures::fixture!("name.toml")` | the table of `tests/fixtures/name.toml`, embedded at the compile time |
+
+ * `whole_sector(space)` replaces `Sector::new(space, &[]).expect(..)`
+   in the tests, `whole_block(space)` the one block of the whole space
+   written as a list.
+ * `number_operator(coef, a)` keeps its `usize`: every caller passes an
+   index; the helpers that took a `FactorId` call it with `.index()`.
+ * `assert_lowest_with_vectors` asserts what `assert_lowest` asserts,
+   so the reported residual is checked against the true one within
+   `1e-12` where the Lanczos test had `1e-14`.
+ * The `assert_unitary` of `symmetry/su2.rs` stays local: it checks
+   the squareness and uses `values_close`, not a tolerance.
+ * The `pairs(sites)` of `symmetry/reversal.rs` stays local: it counts
+   the modes by index, without a model.
+ * The accessors of the dispatched blocks of `ftlm` are the `pub(super)`
+   `dispatched` and `forget` of `thermal/ftlm/call.rs`, next to
+   `DISPATCHED`, not helpers of `testing`.
