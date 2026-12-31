@@ -582,7 +582,7 @@ mod tests {
         }
         for (k, &t) in out.times.iter().enumerate() {
             let rho = dense
-                .density_operator(&basis, t)
+                .density_matrix(&basis, t)
                 .expect("the density operator");
             let reduced = reduced_ensemble(&space, &left, &[(1.0, &basis, &rho)])
                 .expect("the reduced matrix");

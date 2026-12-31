@@ -24,7 +24,7 @@ use crate::operators::Expr;
 use crate::budget::EIGH_COPIES;
 
 use crate::budget::dense_bytes;
-use crate::dynamics::fraction::continued;
+use crate::dynamics::fraction::continued_fraction;
 use crate::krylov::{check_krylov, peak_within, tridiagonalize};
 use crate::spectral::check_frequencies;
 
@@ -219,7 +219,7 @@ fn spectrum(
                     .iter()
                     .map(|&omega| {
                         let z = Complex::new(omega + energy, eta);
-                        let g = continued(
+                        let g = continued_fraction(
                             space.alphas(),
                             space.betas(),
                             weight.re,

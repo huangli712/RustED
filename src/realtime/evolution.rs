@@ -25,7 +25,7 @@ use crate::realtime::steps::{EvolutionCarrier, Propagator, Step, StepSequence};
 
 use crate::budget::ensure;
 use crate::dense::eigh;
-use crate::realtime::history::two_time;
+use crate::realtime::history::two_time_bytes;
 use crate::realtime::layout::{check_finite, fock_layout, operator_layout};
 use crate::realtime::preparation::check_inputs;
 use crate::realtime::steps::carried;
@@ -189,7 +189,7 @@ impl OperatorEvolution {
             .collect();
         let operators: Vec<&Expr> = modes.iter().chain(tracked.observables).collect();
         // the two preparations produce steps of different types
-        if layout.fock() {
+        if layout.is_fock() {
             // the matrices on the union of the blocks, an operator leaving
             // the union refused
             let on = |expr: &Expr, time: f64, what: &str| -> Result<DenseMat, Error> {
@@ -327,7 +327,7 @@ impl OperatorEvolution {
             .flat_map(|op| &op.pattern)
             .map(|&(p, q)| (layout.block_dim(p), layout.block_dim(q)))
             .collect();
-        let estimate = two_time(&bridged, stored);
+        let estimate = two_time_bytes(&bridged, stored);
         ensure(estimate, opts.budget)?;
         let steps = steps.propagators(layout, dt, estimate, opts.budget)?;
         let mixed = steps
@@ -578,7 +578,7 @@ mod tests {
     use crate::realtime::request::{OperatorEvolutionOpts, TrackSpec};
     use crate::symmetry::{SymmetryMethod, Translation};
 
-    use crate::realtime::history::history;
+    use crate::realtime::history::{history_bytes, two_time_bytes};
     use crate::symmetry::build_blocks;
     use crate::testing::{
         fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, whole_matrix,
@@ -1808,14 +1808,14 @@ mod tests {
     /// matrices those of the largest block.
     #[test]
     fn the_two_time_estimates_are_those_of_the_roadmap() {
-        assert_eq!(two_time(&[(512, 512)], 300), 1_279_262_720);
-        assert!((two_time(&[(512, 512)], 300) as f64) < 1.24 * 1_073_741_824.0);
-        assert_eq!(two_time(&[], 300), 0);
+        assert_eq!(two_time_bytes(&[(512, 512)], 300), 1_279_262_720);
+        assert!((two_time_bytes(&[(512, 512)], 300) as f64) < 1.24 * 1_073_741_824.0);
+        assert_eq!(two_time_bytes(&[], 300), 0);
         let pairs = [(2, 3), (3, 2), (3, 3)];
-        assert_eq!(history(&pairs, 4), 5 * (6 + 6 + 9) * 16);
-        assert_eq!(two_time(&pairs, 4), 5 * 21 * 16 + 4 * 9 * 16);
+        assert_eq!(history_bytes(&pairs, 4), 5 * (6 + 6 + 9) * 16);
+        assert_eq!(two_time_bytes(&pairs, 4), 5 * 21 * 16 + 4 * 9 * 16);
         assert_eq!(
-            two_time(&[(usize::MAX, usize::MAX)], usize::MAX),
+            two_time_bytes(&[(usize::MAX, usize::MAX)], usize::MAX),
             usize::MAX
         );
     }

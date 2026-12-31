@@ -57,7 +57,7 @@ fn effective(alphas: &[f64], betas: &[f64]) -> Option<(f64, f64)> {
 /// principal square roots of `E - 2 b_inf` and `E + 2 b_inf`, the branch
 /// continued from the positive infinity; with no terminator at all for
 /// `DynamicsTerminator::Open`. The spectrum is `-(1 / pi) Im G(omega + i eta)`.
-pub(super) fn continued(
+pub(super) fn continued_fraction(
     alphas: &[f64],
     betas: &[f64],
     weight: f64,
@@ -143,7 +143,7 @@ mod tests {
             Complex::new(-3.75, 0.2),
             Complex::new(-2.0, 1.0),
         ] {
-            let g = continued(
+            let g = continued_fraction(
                 krylov.alphas(),
                 krylov.betas(),
                 weight,
@@ -164,7 +164,7 @@ mod tests {
     fn the_square_root_terminator_decays_and_keeps_the_sign() {
         let (krylov, weight) = fraction();
         let z = Complex::new(1.0e8, 0.5e8);
-        let g = continued(
+        let g = continued_fraction(
             krylov.alphas(),
             krylov.betas(),
             weight,
@@ -179,7 +179,7 @@ mod tests {
         for n in -40..=40 {
             for eta in [0.05, 0.2, 1.0] {
                 let z = Complex::new(n as f64 / 20.0, eta);
-                let g = continued(
+                let g = continued_fraction(
                     krylov.alphas(),
                     krylov.betas(),
                     weight,

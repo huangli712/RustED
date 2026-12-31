@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::sampling::{Kept, SampleEstimate};
 
 use crate::budget::uncountable;
-use crate::sampling::{stratified, stratum_totals};
+use crate::sampling::{stratified_variances, stratum_totals};
 
 /// The contributions of a start vector on the scale of its `shift`.
 #[derive(Clone, Debug, PartialEq)]
@@ -168,8 +168,8 @@ pub(super) fn reduce_dynamics(
         }
         let of =
             |t: &[f64]| -> Vec<f64> { t[..=width].iter().map(|&x| x / t[width + 1]).collect() };
-        let variances = stratified(&base, &strata, of);
-        let other_variances = stratified(&base, &other, of);
+        let variances = stratified_variances(&base, &strata, of);
+        let other_variances = stratified_variances(&base, &other, of);
         // Check both components before `max` can hide a NaN in just one.
         if variances
             .iter()

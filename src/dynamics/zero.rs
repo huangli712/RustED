@@ -214,7 +214,7 @@ mod tests {
     /// `<(S^z_0)^2> = 1 / 4`. Nothing is random and no error is
     /// reported.
     #[test]
-    fn the_zero_temperature_spectrum_of_a_site_spin() {
+    fn the_site_spin_spectrum_is_the_lehmann_sum() {
         let model = chain(10, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
@@ -370,7 +370,7 @@ mod tests {
     /// nothing. A Krylov basis beyond the budget and a target block that
     /// is not in the list are refused.
     #[test]
-    fn the_cross_spectrum() {
+    fn the_cross_spectrum_is_the_lehmann_sum() {
         let model = chain(10, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let even = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");

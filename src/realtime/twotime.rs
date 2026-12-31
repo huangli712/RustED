@@ -472,7 +472,7 @@ mod tests {
             for (k, step) in steps.iter().enumerate() {
                 let h = step
                     .clone()
-                    .freeze(k as f64 * dt)
+                    .frozen(k as f64 * dt)
                     .assemble(space, whole, whole, 0.0)
                     .expect("assembled");
                 w = exponential(&h, dt).matmul(&w);

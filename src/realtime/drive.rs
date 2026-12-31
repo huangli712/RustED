@@ -22,7 +22,7 @@ pub fn midpoint_steps(nt: usize, dt: f64, h: impl Fn(f64) -> Expr) -> Vec<Expr> 
     (0..nt)
         .map(|k| {
             let t = (k as f64 + 0.5) * dt;
-            h(t).freeze(t)
+            h(t).frozen(t)
         })
         .collect()
 }

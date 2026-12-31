@@ -154,7 +154,7 @@ impl<'a> FloquetPeriod<'a> {
             visit(k, &cumulative.matmul(states), &m);
             if k + 1 < self.n_steps() {
                 let held = propagator(&Step::of_matrix(m, &self.layout), self.dt)?;
-                cumulative = held.on(&self.layout).matmul(&cumulative);
+                cumulative = held.on_layout(&self.layout).matmul(&cumulative);
             }
         }
         Ok(())

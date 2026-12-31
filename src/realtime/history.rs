@@ -141,7 +141,7 @@ impl History {
 /// on the pairs of connected blocks `(D_to, D_from)`: the rectangular
 /// block of every pair is stored at each of the `nsteps + 1` times,
 /// `(nsteps + 1) sum D_to D_from 16`.
-pub(super) fn history(pairs: &[(usize, usize)], nsteps: usize) -> usize {
+pub(super) fn history_bytes(pairs: &[(usize, usize)], nsteps: usize) -> usize {
     pairs
         .iter()
         .map(|&(to, from)| dense_bytes(to, from, 1))
@@ -156,11 +156,11 @@ pub(super) fn history(pairs: &[(usize, usize)], nsteps: usize) -> usize {
 /// block, `(nsteps + 1) sum D_to D_from 16 + 4 D_max^2 16`. One block
 /// of `D = 512` on `N_t = 300` steps takes `1,279,262,720` bytes,
 /// below the accepted peak of 1.24 GiB.
-pub(super) fn two_time(pairs: &[(usize, usize)], nsteps: usize) -> usize {
+pub(super) fn two_time_bytes(pairs: &[(usize, usize)], nsteps: usize) -> usize {
     let largest = pairs
         .iter()
         .flat_map(|&(to, from)| [to, from])
         .max()
         .unwrap_or(0);
-    history(pairs, nsteps).saturating_add(dense_bytes(largest, largest, 4))
+    history_bytes(pairs, nsteps).saturating_add(dense_bytes(largest, largest, 4))
 }

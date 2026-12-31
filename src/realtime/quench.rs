@@ -82,13 +82,13 @@ impl SpectralQuench {
     }
 
     /// The post-quench Hamiltonian in its eigenbases.
-    pub fn post(&self) -> &Diagonalized {
+    pub fn post_quench(&self) -> &Diagonalized {
         &self.post
     }
 
     /// The initial density matrix of the block `index` in the
     /// eigenbasis of the post-quench Hamiltonian.
-    pub fn initial(&self, index: usize) -> &DenseMat {
+    pub fn initial_density_matrix(&self, index: usize) -> &DenseMat {
         &self.initial[index]
     }
 
@@ -152,7 +152,7 @@ impl SpectralQuench {
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown block or a non-finite
     /// time.
-    pub fn density_operator(&self, basis: &BlockBasis, t: f64) -> Result<DenseMat, Error> {
+    pub fn density_matrix(&self, basis: &BlockBasis, t: f64) -> Result<DenseMat, Error> {
         let b = self.post.index_of(basis)?;
         let block = &self.post.blocks()[b];
         if !t.is_finite() {
@@ -291,7 +291,7 @@ mod tests {
         .expect("quench");
         for id in space.storage_order() {
             let values = rt.expectation(&number(*id), &GRID).expect("n(t)");
-            let n = Complex::from(state.n(*id).expect("n"));
+            let n = Complex::from(state.occupation(*id).expect("n"));
             for v in &values {
                 assert!((*v - n).abs() < 1e-13, "{v:?} vs {n:?}");
             }
@@ -326,7 +326,7 @@ mod tests {
     /// matrix, for Hermitian and non-Hermitian observables and for a
     /// complex Hamiltonian.
     #[test]
-    fn matches_the_spectral_propagator() {
+    fn the_quench_matches_the_spectral_propagator() {
         let mut rng = Xorshift64::new(31);
         let (space, h0, blocks) = dimer(0.5, 1.0, 0.3);
         let (_, h1, _) = dimer(1.0, 0.6, 0.1);
@@ -344,7 +344,7 @@ mod tests {
         let pre = state.diagonalized();
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let basis = BlockBasis::Fock(n2.clone());
-        let post_block = &rt.post().blocks()[2];
+        let post_block = &rt.post_quench().blocks()[2];
         let pre_block = &pre.blocks()[2];
         let dim = basis.len();
         // rho0 = V0 w V0^dag / Z in the Fock basis
@@ -408,7 +408,7 @@ mod tests {
                 .expectation_matrix(&basis, &asym, &[t])
                 .expect("asymmetric")[0];
             assert!((got - want).abs() < 1e-13, "{got:?} vs {want:?}");
-            let got = rt.density_operator(&basis, t).expect("rho");
+            let got = rt.density_matrix(&basis, t).expect("rho");
             for i in 0..dim {
                 for j in 0..dim {
                     assert!((got.get(i, j) - rho_t.get(i, j)).abs() < 1e-13);
@@ -418,7 +418,7 @@ mod tests {
         // the double occupancy of site 0 through the expression interface
         let values = rt.expectation(&double, &GRID).expect("d(t)");
         assert!(values.iter().all(|v| v.im.abs() < 1e-13 && v.re >= -1e-13));
-        assert!(rt.density_operator(&basis, 0.0).expect("rho").trace().re > 0.0);
+        assert!(rt.density_matrix(&basis, 0.0).expect("rho").trace().re > 0.0);
 
         // a complex Hamiltonian
         let ids = [FactorId::new(0), FactorId::new(1)];

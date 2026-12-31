@@ -50,7 +50,7 @@ pub fn fourth_order_steps(nt: usize, dt: f64, h: impl Fn(f64) -> Expr) -> Vec<Ex
         .flat_map(|k| {
             let t = k as f64 * dt;
             let (t1, t2) = (t + c1 * dt, t + c2 * dt);
-            let (h1, h2) = (h(t1).freeze(t1), h(t2).freeze(t2));
+            let (h1, h2) = (h(t1).frozen(t1), h(t2).frozen(t2));
             [
                 h1.clone().scale(Complex::from(b)) + h2.clone().scale(Complex::from(a)),
                 h1.scale(Complex::from(a)) + h2.scale(Complex::from(b)),

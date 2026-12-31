@@ -164,7 +164,7 @@ pub(super) enum Propagator {
 impl Propagator {
     /// `exp(-i h dt)` on the whole union: the blocks placed on the
     /// layout.
-    pub(super) fn on(&self, layout: &BlockLayout) -> Cow<'_, DenseMat> {
+    pub(super) fn on_layout(&self, layout: &BlockLayout) -> Cow<'_, DenseMat> {
         match self {
             Propagator::Blocks(blocks) => Cow::Owned(layout.embed(blocks)),
             Propagator::Dense(whole) => Cow::Borrowed(whole),
@@ -196,9 +196,11 @@ pub(super) fn carried(
             EvolutionCarrier::Diagonal(x.iter().zip(u).map(|(x, u)| u.matmul(x)).collect())
         }
         (EvolutionCarrier::Diagonal(x), dense) => {
-            EvolutionCarrier::Dense(dense.on(layout).matmul(&layout.embed(x)))
+            EvolutionCarrier::Dense(dense.on_layout(layout).matmul(&layout.embed(x)))
         }
-        (EvolutionCarrier::Dense(x), dense) => EvolutionCarrier::Dense(dense.on(layout).matmul(x)),
+        (EvolutionCarrier::Dense(x), dense) => {
+            EvolutionCarrier::Dense(dense.on_layout(layout).matmul(x))
+        }
     }
 }
 

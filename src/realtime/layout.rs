@@ -33,7 +33,7 @@ pub(super) fn fock_layout(blocks: &[BlockBasis], space: &Space) -> Result<BlockL
             "OperatorEvolution: the blocks must be Fock sectors".to_owned(),
         ));
     }
-    decomposition.complete(space, "OperatorEvolution")?;
+    decomposition.check_complete(space, "OperatorEvolution")?;
     Ok(BlockLayout::from_decomposition(decomposition))
 }
 
@@ -52,7 +52,7 @@ pub(super) fn operator_layout(blocks: &[BlockBasis], space: &Space) -> Result<Bl
             "OperatorEvolution: at least one block is needed".to_owned(),
         ));
     }
-    decomposition.orthonormal("OperatorEvolution")?;
+    decomposition.check_orthonormal("OperatorEvolution")?;
     Ok(BlockLayout::from_decomposition(decomposition))
 }
 

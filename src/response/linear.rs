@@ -317,7 +317,7 @@ mod tests {
     /// to zero; the commutator response of the conserved `S^z` vanishes
     /// where `Susceptibility::tau` does not.
     #[test]
-    fn fluctuation_and_dissipation() {
+    fn the_susceptibility_is_the_absorption_integral() {
         let (field, beta) = (0.8, 3.0);
         let (space, s) = spin();
         let state = thermal(&spin_sz(s).scale(Complex::from(field)), &space, beta);
@@ -913,7 +913,7 @@ mod tests {
         let (particle, hole) = (trapezoid(&absorbed, 0.1), trapezoid(&emitted, 0.1));
         let expected = (
             -lehmann.tau(0, 0, &[0.0]).expect("tau")[0].re,
-            state.n(FactorId::new(0)).expect("n"),
+            state.occupation(FactorId::new(0)).expect("n"),
         );
         assert!(
             (particle - expected.0).abs() < 1e-6,
