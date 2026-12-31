@@ -178,13 +178,13 @@ mod tests {
 
     use crate::dynamics::thermal::{dynamics_thermal, dynamics_thermal_part};
     use crate::dynamics::{dynamics_low, dynamics_zero};
-    use crate::testing::{chain, splus, sz};
+    use crate::testing::{chain, splus, sz, whole_block};
 
     #[test]
     fn shards_must_agree_on_the_sampling_and_line_shape() {
         let model = chain(2, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let blocks = [BlockBasis::Fock(Sector::new(space, &[]).expect("sector"))];
+        let blocks = whole_block(space);
         let opts = DynamicsThermalOpts {
             samples: 2,
             ..Default::default()

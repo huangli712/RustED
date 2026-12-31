@@ -198,7 +198,7 @@ mod tests {
     use crate::operators::spin_scattering;
     use crate::testing::{
         applied, assert_complexes_close, assert_reals_close, chain, fock_blocks, hopping, hubbard,
-        lehmann_sum, lorentzian_half_width, spinless, strong, sz, thermal_states,
+        lehmann_sum, lorentzian_half_width, spinless, strong, sz, thermal_states, whole_sector,
     };
 
     /// The options of `dynamics_low` with the settings `opts` gives
@@ -308,7 +308,7 @@ mod tests {
         );
         assert!((low.integrated_weight[0].mean - zero.integrated_weight[0].mean).abs() <= 1e-8);
 
-        let whole = Sector::new(&space, &[]).expect("sector");
+        let whole = whole_sector(&space);
         assert_eq!(whole.len(), 16);
         let expected = lehmann_sum(
             &h,

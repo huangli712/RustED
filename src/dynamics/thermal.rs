@@ -239,11 +239,11 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use crate::hilbert::{FactorId, Sector};
+    use crate::hilbert::FactorId;
     use crate::operators::Elem;
 
     use crate::dynamics::{dynamics_low, dynamics_merge, dynamics_zero};
-    use crate::testing::{fock_blocks, spinless};
+    use crate::testing::{fock_blocks, spinless, whole_sector};
 
     #[test]
     fn a_creation_operator_pairs_with_annihilation() {
@@ -327,9 +327,7 @@ mod tests {
     #[test]
     fn a_cold_identity_trace_has_finite_sampling_errors() {
         let (space, ..) = spinless(1, 0.0);
-        let blocks = [BlockBasis::Fock(
-            Sector::new(&space, &[]).expect("full Fock"),
-        )];
+        let blocks = [BlockBasis::Fock(whole_sector(&space))];
         let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let a = Expr::new(Complex::ONE, vec![]);
         let opts = DynamicsThermalOpts {

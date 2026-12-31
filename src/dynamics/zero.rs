@@ -179,13 +179,8 @@ mod tests {
     use crate::operators::{density_scattering, spin_scattering};
     use crate::testing::{
         applied, assert_complexes_close, assert_reals_close, chain, column, eigen, ground_states,
-        lehmann_sum, lorentzian_half_width, spinless, splus, sz,
+        lehmann_sum, lorentzian_half_width, sminus, spinless, splus, sz,
     };
-
-    /// `S^-` of the site `site`.
-    fn sminus(site: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Sminus(FactorId::new(site))])
-    }
 
     /// `S^z_q = sum_j e^{i q j} S^z_j` on the sites `0..sites`.
     fn szq(sites: usize, q: f64) -> Expr {
