@@ -357,7 +357,9 @@ mod tests {
     use crate::greens::evolve_greens;
     use crate::sampling::gaussian_start;
     use crate::symmetry::build_blocks;
-    use crate::testing::{fock_blocks, hubbard, hubbard_ring, ring_symmetries};
+    use crate::testing::{
+        applied, c, cd, fock_blocks, hubbard, hubbard_ring, ring_symmetries, whole_sector,
+    };
 
     /// The Hubbard chain of three sites: its space, the Hamiltonian of the
     /// initial state and the one of the steps.
@@ -380,26 +382,11 @@ mod tests {
         (blocks, state)
     }
 
-    /// The annihilation operator of the `mode`.
-    fn annihilate(mode: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(mode))])
-    }
-
-    /// The creation operator of the `mode`.
-    fn create(mode: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
-    }
-
     /// A vector of the `dim` independent numbers of the `rng`.
     fn noise(dim: usize, rng: &mut Xorshift64) -> Vec<Complex> {
         (0..dim)
             .map(|_| Complex::new(rng.next_f64(), rng.next_f64()))
             .collect()
-    }
-
-    /// The whole space as one sector.
-    fn whole(space: &Space) -> Sector {
-        Sector::new(space, &[]).expect("the whole space")
     }
 
     /// The positions of the states of the Fock block `basis` in the `space`.
@@ -430,13 +417,6 @@ mod tests {
             phase.set(k, k, Complex::from_polar(1.0, -e * dt));
         }
         evecs.matmul(&phase).matmul(&evecs.adjoint())
-    }
-
-    /// `op v`.
-    fn applied(op: &DenseMat, v: &[Complex]) -> Vec<Complex> {
-        (0..op.nrows())
-            .map(|i| (0..v.len()).map(|j| op.get(i, j) * v[j]).sum())
-            .collect()
     }
 
     /// `sum_s w_s <phi_s|op|phi_s>` over the states of the whole space.
@@ -519,7 +499,7 @@ mod tests {
         let mut rng = Xorshift64::new(0x0123_4567_89AB_CDEF);
         let (one, two) = (noise(state.len(), &mut rng), noise(state.len(), &mut rng));
         let start = TwoTimeStart::States(vec![(0.7, one.clone()), (0.3, two.clone())]);
-        let (c0, c1, d0, d1) = (annihilate(0), annihilate(1), create(0), create(1));
+        let (c0, c1, d0, d1) = (c(0), c(1), cd(0), cd(1));
         let number = |mode: usize| Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(mode))]);
         let exchange = |from: usize, to: usize| {
             Expr::new(
@@ -559,7 +539,7 @@ mod tests {
         assert_eq!(found.n_pairs(), pairs.len());
         assert!(found.norm_error <= 1e-12, "{}", found.norm_error);
         // the reference on the whole space
-        let space_whole = whole(&space);
+        let space_whole = whole_sector(&space);
         let at = places(&state, &space_whole);
         let states =
             [(0.7, &one), (0.3, &two)].map(|(w, psi)| (w, embedded(&at, psi, space_whole.len())));
@@ -651,7 +631,7 @@ mod tests {
             .map(|e| (-beta * (e - evals[0])).exp())
             .collect();
         let total: f64 = weights.iter().sum();
-        let space_whole = whole(&space);
+        let space_whole = whole_sector(&space);
         let positions = places(&state, &space_whole);
         let states: Vec<(f64, Vec<Complex>)> = (0..state.len())
             .map(|i| {
@@ -664,11 +644,11 @@ mod tests {
             .collect();
         let carriers = Carriers::new(&space, &space_whole, &steps, dt, stride);
         for a in modes {
-            let ca = annihilate(a.index())
+            let ca = c(a.index())
                 .assemble(&space, &space_whole, &space_whole, 0.0)
                 .expect("c");
             for b in modes {
-                let cb = annihilate(b.index())
+                let cb = c(b.index())
                     .assemble(&space, &space_whole, &space_whole, 0.0)
                     .expect("c");
                 for n in 0..4 {
@@ -745,7 +725,7 @@ mod tests {
         evolve_two_time(
             &space,
             from_ref(&n),
-            &[BlockBasis::Fock(whole(&space))],
+            &[BlockBasis::Fock(whole_sector(&space))],
             &start,
             &[TwoTimePair { x: &n, y: &n }],
             0.1,
@@ -889,11 +869,11 @@ mod tests {
         let (space, _) = crate::testing::modes(1);
         let column = |values: &[f64]| {
             let matrix = DenseMat::from_real(2, 1, values);
-            BlockBasis::Projected(Projection::new(whole(&space), matrix).expect("column"))
+            BlockBasis::Projected(Projection::new(whole_sector(&space), matrix).expect("column"))
         };
         let blocks = [column(&[1.0, 0.0]), column(&[FRAC_1_SQRT_2; 2])];
         let x = constant(Complex::ONE);
-        let y = x.clone() + create(0);
+        let y = x.clone() + cd(0);
         let result = evolve_two_time(
             &space,
             &[Expr::default()],
@@ -1163,7 +1143,7 @@ mod tests {
         let (space, h0, h1) = chain();
         let (blocks, state) = blocks_of(&space, &[Charge::NFermion(2)]);
         let steps = vec![h1.clone(); 4];
-        let (c0, d1) = (annihilate(0), create(1));
+        let (c0, d1) = (c(0), cd(1));
         let pairs = [TwoTimePair { x: &c0, y: &d1 }];
         let psi = vec![Complex::ONE; state.len()];
         let start = TwoTimeStart::States(vec![(1.0, psi.clone())]);
@@ -1336,7 +1316,7 @@ mod tests {
         use crate::operators::Coef;
 
         let (space, _) = hubbard(2, 1.0, 4.0, 2.0);
-        let basis = BlockBasis::Fock(whole(&space));
+        let basis = BlockBasis::Fock(whole_sector(&space));
         let mut empty = vec![Complex::ZERO; basis.len()];
         empty[0] = Complex::ONE;
         let mut full = vec![Complex::ZERO; basis.len()];
@@ -1409,7 +1389,7 @@ mod tests {
     #[test]
     fn the_full_ensemble_or_its_workspace_alone_can_exceed_the_budget() {
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let blocks = [BlockBasis::Fock(whole(&space))];
+        let blocks = [BlockBasis::Fock(whole_sector(&space))];
         assert_eq!(blocks[0].len(), 256);
         let n = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let run = |samples, beta, krylov, budget| {
@@ -1456,7 +1436,7 @@ mod tests {
     fn the_budget_bounds_the_kept_states() {
         let (space, _, h1) = chain();
         let (blocks, state) = blocks_of(&space, &[Charge::NFermion(2)]);
-        let (c0, d1) = (annihilate(0), create(1));
+        let (c0, d1) = (c(0), cd(1));
         let pairs = [TwoTimePair { x: &c0, y: &d1 }];
         let steps = vec![h1.clone(); 4];
         let start = TwoTimeStart::States(vec![(1.0, vec![Complex::ONE; state.len()])]);

@@ -98,6 +98,7 @@ mod tests {
 
     use crate::operators::{spin_sminus, spin_splus, spin_sz};
     use crate::realtime::magnus::{drive_fourth_order, drive_refined, fourth_order_steps};
+    use crate::testing::whole_sector;
 
     /// The angular frequency of the drive.
     const OMEGA: f64 = 2.5;
@@ -124,7 +125,7 @@ mod tests {
     /// The spin-1/2 site of the tests.
     fn site() -> Site {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let id = FactorId::new(0);
         Site {
             space,

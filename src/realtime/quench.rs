@@ -214,15 +214,12 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::models::hubbard_chain;
-    use crate::testing::{fock_blocks, hermitian, hubbard, mixed_blocks, thermal};
+    use crate::testing::{
+        fock_blocks, hermitian, hubbard, mixed_blocks, number_operator, thermal, total_number,
+    };
 
     /// The grid of the tests.
     const GRID: [f64; 5] = [0.0, 0.3, 1.7, 4.0, 12.5];
-
-    /// The number operator of the mode `id`.
-    fn number(id: FactorId) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Number(id)])
-    }
 
     /// The Hubbard dimer `(t, u, mu)` and its blocks.
     fn dimer(t: f64, u: f64, mu: f64) -> (Space, Expr, Vec<BlockBasis>) {
@@ -231,23 +228,12 @@ mod tests {
         (model.space, model.hamiltonian, blocks)
     }
 
-    /// The sum of all occupations.
-    fn total(space: &Space) -> Expr {
-        Expr::from_terms(
-            space
-                .storage_order()
-                .iter()
-                .map(|id| Term::new(Complex::ONE, vec![Elem::Number(*id)]))
-                .collect(),
-        )
-    }
-
     /// A localized one-particle state is invariant under the total
     /// number, but not under the hopping Hamiltonian.
     #[test]
     fn both_quench_hamiltonians_must_preserve_each_projection() {
         let (space, hopping) = hubbard(3, 1.0, 4.0, 0.7);
-        let number = total(&space);
+        let number = total_number(&space);
         let one = Sector::new(&space, &[Charge::NFermion(1)]).expect("one particle");
         let mut localized = DenseMat::zeros_shape(one.len(), 1);
         localized.set(0, 0, Complex::ONE);
@@ -290,7 +276,9 @@ mod tests {
         )
         .expect("quench");
         for id in space.storage_order() {
-            let values = rt.expectation(&number(*id), &GRID).expect("n(t)");
+            let values = rt
+                .expectation(&number_operator(1.0, (*id).index()), &GRID)
+                .expect("n(t)");
             let n = Complex::from(state.occupation(*id).expect("n"));
             for v in &values {
                 assert!((*v - n).abs() < 1e-13, "{v:?} vs {n:?}");
@@ -313,7 +301,7 @@ mod tests {
             &DiagonalizationOpts::default(),
         )
         .expect("quench");
-        let values = rt.expectation(&total(&space0), &GRID).expect("N(t)");
+        let values = rt.expectation(&total_number(&space0), &GRID).expect("N(t)");
         for v in &values {
             assert!((v.re - values[0].re).abs() < 1e-14);
             assert!(v.im.abs() < 1e-13);
@@ -533,18 +521,18 @@ mod tests {
         )
         .expect("quench");
         let ids = space.storage_order();
-        let number = |id: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
         let hop = |a: FactorId, b: FactorId| {
             Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)])
         };
         let ops = [
             hop(ids[0], ids[1]),
-            number(ids[3]),
+            number_operator(1.0, ids[3].index()),
             Expr::new(
                 Complex::ONE,
                 vec![Elem::Number(ids[2]), Elem::Number(ids[5])],
             ),
-            hop(ids[4], ids[1]) + number(ids[0]).scale(Complex::new(0.3, 0.2)),
+            hop(ids[4], ids[1])
+                + number_operator(1.0, ids[0].index()).scale(Complex::new(0.3, 0.2)),
             h1.clone(),
         ];
         for op in &ops {

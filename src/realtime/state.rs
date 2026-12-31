@@ -384,8 +384,6 @@ mod tests {
 
     use std::iter::once;
 
-    use fir::linalg::DenseMat;
-
     use fir::math::max_abs_diff;
 
     use crate::diagonalization::DiagonalizationOpts;
@@ -402,7 +400,7 @@ mod tests {
     use crate::entanglement::{reduced_ensemble, von_neumann_entropy};
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::realtime::{drive, midpoint_steps};
-    use crate::testing::{fock_blocks, hubbard, ring_translation};
+    use crate::testing::{applied, fock_blocks, hubbard, ring_translation, sz_pair, whole_sector};
     use crate::thermal::canonical_tpq;
 
     /// `<S^z_0 S^z_r(t)>` of the anisotropy quench of the ring of 14
@@ -486,14 +484,6 @@ mod tests {
         heisenberg_lattice(&lattice, &exchange).expect("model")
     }
 
-    /// `S^z_i S^z_j`.
-    fn zz(i: usize, j: usize) -> Expr {
-        Expr::new(
-            Complex::ONE,
-            vec![Elem::Sz(FactorId::new(i)), Elem::Sz(FactorId::new(j))],
-        )
-    }
-
     /// The lowest state of `h` on the block, by the dense
     /// diagonalization.
     fn lowest(h: &Expr, space: &Space, basis: &BlockBasis) -> Vec<Complex> {
@@ -501,17 +491,6 @@ mod tests {
             .expect("diagonalized");
         let evecs = &found.blocks()[0].evecs;
         (0..evecs.nrows()).map(|r| evecs.get(r, 0)).collect()
-    }
-
-    /// The product `a x` by the dense matrix `a`.
-    fn applied(a: &DenseMat, x: &[Complex]) -> Vec<Complex> {
-        (0..a.nrows())
-            .map(|i| {
-                (0..a.ncols())
-                    .map(|j| a.get(i, j) * x[j])
-                    .fold(Complex::ZERO, |sum, z| sum + z)
-            })
-            .collect()
     }
 
     /// The largest distance of two lists of values.
@@ -533,7 +512,7 @@ mod tests {
         assert_eq!(basis.len(), 70);
         let psi = lowest(&before.hamiltonian, &space, &basis);
         let left: Vec<FactorId> = (0..n / 2).map(FactorId::new).collect();
-        let observables = vec![zz(0, 1), zz(0, 3)];
+        let observables = vec![sz_pair(0, 1), sz_pair(0, 3)];
         let opts = StateEvolutionOpts {
             observables: observables.clone(),
             system: Some(left.clone()),
@@ -634,7 +613,7 @@ mod tests {
     fn a_driven_spin_agrees_with_the_dense_evolution() {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
         let id = FactorId::new(0);
-        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let basis = BlockBasis::Fock(whole_sector(&space));
         let h0 = Expr::new(Complex::ONE, vec![Elem::Sz(id)]);
         // `S^z + cos(3 t) S^x`
         let h = |t: f64| {
@@ -684,7 +663,7 @@ mod tests {
     fn a_step_in_coefficients_is_taken_at_the_start_of_its_step() {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
         let id = FactorId::new(0);
-        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let basis = BlockBasis::Fock(whole_sector(&space));
         fn rising(t: f64) -> Complex {
             Complex::from(t)
         }
@@ -857,7 +836,7 @@ mod tests {
         .expect("the canonical state");
         assert_eq!(tpq.states.len(), 1);
         let psi = &tpq.states[0].vector;
-        let observables = vec![zz(0, 1), zz(0, 5)];
+        let observables = vec![sz_pair(0, 1), sz_pair(0, 5)];
         let opts = StateEvolutionOpts {
             observables: observables.clone(),
             ..StateEvolutionOpts::default()
@@ -1007,7 +986,7 @@ mod tests {
             .expect("the lowest state");
         assert_eq!(lowest.blocks[0].evals.len(), 1);
         let psi = &lowest.blocks[0].evecs[0];
-        let observables: Vec<Expr> = (0..8).map(|r| zz(0, r)).collect();
+        let observables: Vec<Expr> = (0..8).map(|r| sz_pair(0, r)).collect();
         let opts = StateEvolutionOpts {
             observables,
             system: None,
@@ -1132,7 +1111,7 @@ mod tests {
         )
         .expect("model");
         let space = &model.space;
-        let basis = BlockBasis::Fock(Sector::new(space, &[]).expect("sector"));
+        let basis = BlockBasis::Fock(whole_sector(space));
         // a state without a symmetry, whose Krylov space is the whole sector
         let psi: Vec<Complex> = (0..basis.len())
             .map(|k| {

@@ -581,27 +581,9 @@ mod tests {
     use crate::realtime::history::{history_bytes, two_time_bytes};
     use crate::symmetry::build_blocks;
     use crate::testing::{
-        fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, whole_matrix,
+        fock_blocks, hermitian, hubbard, hubbard_ring, modes, ring_symmetries, whole_block,
+        whole_matrix, whole_sector,
     };
-
-    /// A space of `n` fermionic modes.
-    fn fermions(n: usize) -> Space {
-        Space::new(
-            (0..n)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new")
-    }
-
-    /// Three fermionic modes.
-    fn space() -> Space {
-        fermions(3)
-    }
 
     /// A random complex `n x n` matrix with entries in the unit square.
     fn matrix(n: usize, rng: &mut Xorshift64) -> DenseMat {
@@ -650,7 +632,7 @@ mod tests {
 
     /// The annihilation operator of the `mode` on the whole space.
     fn annihilate(space: &Space, mode: FactorId) -> DenseMat {
-        let all = Sector::new(space, &[]).expect("sector");
+        let all = whole_sector(space);
         Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)])
             .assemble(space, &all, &all, 0.0)
             .expect("c")
@@ -661,8 +643,8 @@ mod tests {
     /// states twice.
     #[test]
     fn blocks_listed_twice_are_refused() {
-        let space = space();
-        let block = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let space = modes(3).0;
+        let block = BlockBasis::Fock(whole_sector(&space));
         let layout = fock_layout(&[block.clone(), block], &space);
         assert!(
             matches!(layout, Err(Error::InvalidInput(_))),
@@ -676,7 +658,7 @@ mod tests {
     /// formula of the plan.
     #[test]
     fn noncommuting_steps_match_the_dense_reference() {
-        let space = space();
+        let space = modes(3).0;
         let mut rng = Xorshift64::new(20261203);
         let h0 = hermitian(8, false, &mut rng);
         let steps = vec![
@@ -753,7 +735,7 @@ mod tests {
     /// observable or a time out of range are refused.
     #[test]
     fn correlators_match_the_dense_reference() {
-        let space = space();
+        let space = modes(3).0;
         let mut rng = Xorshift64::new(20261222);
         let h0 = hermitian(8, false, &mut rng);
         let steps = vec![hermitian(8, false, &mut rng), hermitian(8, false, &mut rng)];
@@ -854,7 +836,7 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let (dt, beta, nt) = (0.3, 5.0, 9);
         let modes = [FactorId::new(1), FactorId::new(2)];
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
         let operators =
             preparation::annihilation_operators(&space, &all, &modes).expect("operators");
@@ -886,7 +868,7 @@ mod tests {
         let blocks = fock_blocks(&space);
         let (dt, beta) = (0.2, 6.0);
         let modes = [FactorId::new(0), FactorId::new(2)];
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let pair = |create: usize, annihilate: usize| -> Expr {
             Expr::new(
                 Complex::from(0.3),
@@ -937,7 +919,7 @@ mod tests {
     /// `W_1 = U_0` and `W_2 = U_1 U_0` within `1e-14`.
     #[test]
     fn two_noncommuting_steps_match_the_matrix_products() {
-        let space = space();
+        let space = modes(3).0;
         let mut rng = Xorshift64::new(20261204);
         let h0 = hermitian(8, false, &mut rng);
         let steps = vec![hermitian(8, false, &mut rng), hermitian(8, false, &mut rng)];
@@ -1002,7 +984,7 @@ mod tests {
     #[test]
     #[ignore = "heavy: D = 512 and 300 steps"]
     fn memory_gate_d512_nt300() {
-        let space = fermions(9);
+        let space = modes(9).0;
         let mut rng = Xorshift64::new(20261205);
         let h0 = hermitian(512, false, &mut rng);
         let h1 = hermitian(512, false, &mut rng);
@@ -1088,7 +1070,7 @@ mod tests {
     #[test]
     fn the_steps_are_billed_as_they_are_kept() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
         let modes = [FactorId::new(0)];
         let tracked = TrackSpec {
@@ -1180,7 +1162,7 @@ mod tests {
             Factor::Spin { site: 0, s2: 1 },
         ])
         .expect("space");
-        let blocks = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let blocks = whole_block(&space);
         let (boson, fermion) = (FactorId::new(0), FactorId::new(1));
         let h = Expr::new(Complex::ONE, vec![Elem::Number(boson)]);
         let b = Expr::new(Complex::ONE, vec![Elem::Annihilate(boson)]);

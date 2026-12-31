@@ -92,12 +92,14 @@ mod tests {
     use super::*;
 
     use crate::blocks::Projection;
-    use crate::hilbert::{Factor, Sector};
+    use crate::hilbert::Factor;
+
+    use crate::testing::whole_sector;
 
     #[test]
     fn projected_blocks_must_be_orthonormal_but_can_be_incomplete() {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let column = |values: &[f64]| {
             BlockBasis::Projected(
                 Projection::new(sector.clone(), DenseMat::from_real(3, 1, values))

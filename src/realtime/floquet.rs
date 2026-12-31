@@ -332,26 +332,13 @@ mod tests {
 
     use fir::math::max_abs_diff_real;
 
-    use crate::hilbert::{Factor, FactorId, Spin};
+    use crate::hilbert::FactorId;
     use crate::operators::{Elem, Term};
 
     use crate::dense::eigh;
-    use crate::testing::{fock_blocks, hubbard, whole_matrix};
-
-    /// A single fermionic mode: its space.
-    fn one_mode() -> Space {
-        Space::new(vec![Factor::Fermion {
-            site: 0,
-            orbital: 0,
-            spin: Spin::Up,
-        }])
-        .expect("Space::new")
-    }
-
-    /// The one block of the whole `space`.
-    fn whole_block(space: &Space) -> Vec<BlockBasis> {
-        vec![BlockBasis::Fock(Sector::new(space, &[]).expect("sector"))]
-    }
+    use crate::testing::{
+        fock_blocks, hubbard, hubbard_sites, modes, sambe_matrix, whole_block, whole_matrix,
+    };
 
     /// The circularly driven two-level system
     /// `H(t) = delta sigma_z + amplitude (cos om t sigma_x + sin om t sigma_y)`
@@ -375,33 +362,6 @@ mod tests {
                 ),
             ])
         }
-    }
-
-    /// A Hubbard dimer: the modes `(0 up, 0 down, 1 up, 1 down)`.
-    fn dimer() -> Space {
-        Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-            Factor::Fermion {
-                site: 1,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 1,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("Space::new")
     }
 
     /// The hopping `coef c^dag_{0 s} c_{1 s}` of both spins, from site
@@ -495,27 +455,7 @@ mod tests {
     ) -> Vec<f64> {
         let dim = h0.nrows();
         let count = 2 * photons + 1;
-        let mut hf = DenseMat::zeros(dim * count);
-        for k in 0..count {
-            let n = k as f64 - photons as f64;
-            for a in 0..dim {
-                for b in 0..dim {
-                    let shift = if a == b {
-                        Complex::from(n * ohm)
-                    } else {
-                        Complex::ZERO
-                    };
-                    hf.set(k * dim + a, k * dim + b, h0.get(a, b) + shift);
-                    if k + 1 < count {
-                        hf.set((k + 1) * dim + a, k * dim + b, plus.get(a, b));
-                    }
-                    if k > 0 {
-                        hf.set((k - 1) * dim + a, k * dim + b, minus.get(a, b));
-                    }
-                }
-            }
-        }
-        let (levels, vectors) = eigh(&hf).expect("eigh");
+        let (levels, vectors) = eigh(&sambe_matrix(h0, plus, minus, ohm, photons)).expect("eigh");
         // the rows of the components `4..count - 4`
         let (low, high) = (4 * dim, (count - 4) * dim);
         let central = |k: usize| -> bool {
@@ -577,7 +517,7 @@ mod tests {
     fn the_driven_two_level_system_reaches_its_exact_quasi_energies() {
         let (delta, amplitude, ohm) = (0.6, 0.9, 2.0);
         let period = TAU / ohm;
-        let space = one_mode();
+        let space = modes(1).0;
         let run = |steps: usize| {
             floquet(
                 &space,
@@ -620,7 +560,7 @@ mod tests {
     fn a_quasi_energy_next_to_the_boundary_is_matched_on_the_circle() {
         let (delta, amplitude, ohm) = (1.0, 0.02, 2.0);
         let period = TAU / ohm;
-        let space = one_mode();
+        let space = modes(1).0;
         let run = |steps: usize| {
             floquet(
                 &space,
@@ -674,7 +614,7 @@ mod tests {
     fn a_degenerate_multiplet_keeps_its_phase_under_a_rotation() {
         let (t0, amplitude, u, mu, ohm) = (0.6, 0.3, 1.2, 0.2, 2.5);
         let period = TAU / ohm;
-        let space = dimer();
+        let space = hubbard_sites(2);
         let blocks = fock_blocks(&space);
         let drive = |t: f64| {
             let coef = Complex::from(t0 * (1.0 + amplitude * (ohm * t).cos()));
@@ -754,7 +694,7 @@ mod tests {
     fn the_circularly_driven_dimer_matches_the_sambe_space() {
         let (t_s, a, u, mu, ohm) = (0.5, 0.15, 1.2, 0.2, 3.5);
         let period = TAU / ohm;
-        let space = dimer();
+        let space = hubbard_sites(2);
         let blocks = fock_blocks(&space);
         let found = floquet(
             &space,
@@ -806,7 +746,7 @@ mod tests {
     /// halve the step are refused.
     #[test]
     fn wrong_settings_are_refused() {
-        let space = one_mode();
+        let space = modes(1).0;
         let blocks = whole_block(&space);
         let drive = two_level(0.6, 0.9, 2.0);
         assert!(floquet(&space, two_level(0.6, 0.9, 2.0), 0.0, 0.1, &blocks).is_err());
