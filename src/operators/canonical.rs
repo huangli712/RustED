@@ -109,39 +109,16 @@ mod tests {
     use fir::complex::Complex;
     use fir::rng::{Rng, Xorshift64};
 
-    use crate::hilbert::{Charge, FactorId, Sector, Spin};
+    use crate::hilbert::{Charge, FactorId, Sector};
     use crate::operators::{Expr, Term};
 
-    /// Two fermions, a boson with three levels and a spin 1/2.
-    fn mixed() -> (Space, Vec<FactorId>) {
-        let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-            Factor::Boson {
-                site: 0,
-                orbital: 0,
-                n_max: 2,
-            },
-            Factor::Spin { site: 0, s2: 1 },
-        ])
-        .expect("Space::new");
-        (space, ids)
-    }
+    use crate::testing::{mixed_with_boson, whole_sector};
 
     /// Regrouped ladder operators pick up the Jordan-Wigner sign and
     /// like terms add up.
     #[test]
     fn like_terms_merge() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson(2, 1);
         let expr = Expr::new(
             Complex::from(1.0),
             vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])],
@@ -171,7 +148,7 @@ mod tests {
     /// `n c` and a projector onto a second fermion level vanish.
     #[test]
     fn same_factor_order_is_kept() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson(2, 1);
         let keep = Expr::new(
             Complex::ONE,
             vec![Elem::Annihilate(ids[0]), Elem::Number(ids[0])],
@@ -189,7 +166,7 @@ mod tests {
     /// Vanishing products and cancelling terms disappear.
     #[test]
     fn vanishing_terms_are_dropped() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson(2, 1);
         let expr = Expr::new(
             Complex::ONE,
             vec![Elem::Annihilate(ids[0]), Elem::Annihilate(ids[0])],
@@ -205,8 +182,8 @@ mod tests {
     /// products over fermions, bosons and spins.
     #[test]
     fn normalization_keeps_transition_tables() {
-        let (space, ids) = mixed();
-        let all = Sector::new(&space, &[]).expect("sector");
+        let (space, ids) = mixed_with_boson(2, 1);
+        let all = whole_sector(&space);
         let mut rng = Xorshift64::new(0x9e3779b97f4a7c15);
         let mut pick = move |n: usize| (rng.next_u64() >> 33) as usize % n;
         let mut terms = Vec::new();
@@ -255,7 +232,7 @@ mod tests {
     /// Terms naming an unknown factor pass through untouched.
     #[test]
     fn unknown_factors_pass_through() {
-        let (space, _) = mixed();
+        let (space, _) = mixed_with_boson(2, 1);
         let expr = Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(9))]);
         let normalized = expr.canonical_form(&space);
         assert_eq!(normalized.n_terms(), 1);

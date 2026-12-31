@@ -64,9 +64,10 @@ pub fn spin_total_squared(space: &Space, sites: &[FactorId]) -> Result<Expr, Err
 mod tests {
     use super::*;
 
-    use crate::hilbert::{Factor, Sector, Spin};
+    use crate::hilbert::{Factor, Spin};
 
     use crate::dense::eigh;
+    use crate::testing::whole_sector;
 
     /// The total spin squared on two spin-1/2 sites has eigenvalues `0`
     /// (singlet) and `2` (triplet), and non-spin factors are refused.
@@ -77,7 +78,7 @@ mod tests {
             Factor::Spin { site: 1, s2: 1 },
         ])
         .expect("space");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let sites = [FactorId::new(0), FactorId::new(1)];
         let s2 = spin_total_squared(&space, &sites).expect("total spin");
         let block = s2.assemble(&space, &sector, &sector, 0.0).expect("block");

@@ -333,7 +333,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::krylov::certificate::by_energy;
-    use crate::testing::{hermitian, product_by};
+    use crate::testing::{hermitian, product_by, random_unit};
 
     /// `e^{-i A t} b` by the dense spectral decomposition.
     fn dense(a: &DenseMat, b: &[Complex], t: f64) -> Vec<Complex> {
@@ -368,18 +368,6 @@ mod tests {
         let a = hermitian(n, false, rng);
         let (values, _) = eigh(&a).expect("eigh");
         a.scaled(Complex::from(width / (values[n - 1] - values[0])))
-    }
-
-    /// A pseudo-random vector of the unit norm.
-    fn start(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
-        let mut v: Vec<Complex> = (0..n)
-            .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
-            .collect();
-        let factor = slice_norm(&v).recip();
-        for x in v.iter_mut() {
-            *x = x.scale(factor);
-        }
-        v
     }
 
     /// The chain of `n` sites with the hopping `t`, a band of the width
@@ -444,7 +432,7 @@ mod tests {
     fn the_action_agrees_with_the_dense_exponential() {
         let mut rng = Xorshift64::new(19);
         let a = hermitian(60, false, &mut rng);
-        let v = start(60, &mut rng);
+        let v = random_unit(60, &mut rng);
         let times = [0.05, 0.1, 0.2];
         let out = propagate(60, product_by(&a), &v, &times, &PropagatorOpts::default())
             .expect("certified");
@@ -544,7 +532,7 @@ mod tests {
     fn a_dense_spectrum_meets_the_floor_of_the_recurrence() {
         let mut rng = Xorshift64::new(29);
         let a = spread(200, 20.0, &mut rng);
-        let v = start(200, &mut rng);
+        let v = random_unit(200, &mut rng);
         let loose = PropagatorOpts {
             tolerance: 1e-8,
             ..PropagatorOpts::default()
@@ -577,7 +565,7 @@ mod tests {
     fn the_kept_norm_is_no_certificate() {
         let mut rng = Xorshift64::new(31);
         let a = spread(40, 20.0, &mut rng);
-        let v = start(40, &mut rng);
+        let v = random_unit(40, &mut rng);
         let matvec = product_by(&a);
         let one = attempt(40, &matvec, &v, &[3.0], 1).expect("the attempt");
         assert_eq!(one.iterations, 1);
@@ -624,7 +612,7 @@ mod tests {
     fn the_bound_is_above_the_error_and_close_to_the_integral() {
         let mut rng = Xorshift64::new(37);
         let a = spread(60, 30.0, &mut rng);
-        let v = start(60, &mut rng);
+        let v = random_unit(60, &mut rng);
         let times = [1.0, 2.0, 3.0];
         let matvec = product_by(&a);
         let found = attempt(60, &matvec, &v, &times, 24).expect("the attempt");
@@ -665,7 +653,7 @@ mod tests {
         for seed in [3u64, 5, 7, 11, 13] {
             let mut rng = Xorshift64::new(seed);
             let a = spread(30, 1.0 + seed as f64, &mut rng);
-            let v = start(30, &mut rng);
+            let v = random_unit(30, &mut rng);
             for m in [1usize, 2, 3, 5, 8, 13, 21] {
                 for t in [0.3, 1.0, 2.5] {
                     let found = attempt(30, &product_by(&a), &v, &[t], m).expect("the attempt");
@@ -688,7 +676,7 @@ mod tests {
         // the default tolerance
         let mut rng = Xorshift64::new(41);
         let a = spread(40, 15.0, &mut rng);
-        let v = start(40, &mut rng);
+        let v = random_unit(40, &mut rng);
         let opts = PropagatorOpts {
             krylov: 16,
             ..PropagatorOpts::default()
@@ -786,7 +774,7 @@ mod tests {
     fn what_cannot_be_propagated_is_refused() {
         let mut rng = Xorshift64::new(43);
         let a = hermitian(4, false, &mut rng);
-        let v = start(4, &mut rng);
+        let v = random_unit(4, &mut rng);
         let matvec = product_by(&a);
         let opts = PropagatorOpts::default();
         let refused = |out: Result<Propagated, Error>| -> String {

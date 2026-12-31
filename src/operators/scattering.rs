@@ -179,10 +179,9 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use crate::dense::MatrixExt;
-    use crate::hilbert::Sector;
 
     use crate::operators::{constant, spin_sz};
-    use crate::testing::{chain, matrices_close, spinless};
+    use crate::testing::{chain, matrices_close, spinless, whole_sector};
 
     /// `O_q` holds one term per factor, `e^{i q x_j} O_j / sqrt(L)` with
     /// the operator of the component or the density, and the dagger of
@@ -246,7 +245,7 @@ mod tests {
     fn the_phases_cancel_over_the_wave_numbers() {
         let model = chain(4, 0.0, false);
         let space = &model.space;
-        let sector = Sector::new(space, &[]).expect("sector");
+        let sector = whole_sector(space);
         let sites: Vec<FactorId> = (0..4).map(FactorId::new).collect();
         let positions = [0.0, 1.0, 2.0, 3.0];
         let dense = |expr: &Expr| expr.assemble(space, &sector, &sector, 0.0).expect("block");
@@ -290,7 +289,7 @@ mod tests {
         );
 
         let (free, _, _, _) = spinless(6, -1.0);
-        let sector = Sector::new(&free, &[]).expect("sector");
+        let sector = whole_sector(&free);
         let modes: Vec<FactorId> = (0..6).map(FactorId::new).collect();
         let positions = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
         let mut density_total = DenseMat::zeros(sector.len());

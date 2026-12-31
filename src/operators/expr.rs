@@ -363,7 +363,7 @@ mod tests {
 
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
 
-    use crate::testing::fermions;
+    use crate::testing::{fermions, whole_sector};
 
     /// Add, scale and conjugate combine the terms as expected.
     #[test]
@@ -431,7 +431,7 @@ mod tests {
             spin: Spin::Up,
         }])
         .expect("space");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let a = FactorId::new(0);
         let timed = Expr::from_terms(vec![
             Term {
@@ -562,7 +562,7 @@ mod tests {
         let one = Expr::from_one_body(&space, &ids, &h).expect("expression");
         let non_zero = h.as_slice().iter().filter(|z| **z != Complex::ZERO).count();
         assert_eq!(one.terms().len(), non_zero);
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         one.check_hermitian(&space, &all, 0.0).expect("Hermitian");
         let n1 = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
         let block = one.assemble(&space, &n1, &n1, 0.0).expect("block");

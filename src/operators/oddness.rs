@@ -46,7 +46,7 @@ mod tests {
     /// are neither.
     #[test]
     fn oddness_counts_the_fermionic_ladder_operators() {
-        let (space, [up, down, boson, spin]) = mixed_with_boson();
+        let (space, [up, down, boson, spin]) = mixed_with_boson(1, 1);
         let outside = FactorId::new(9);
         let of = |ops: Vec<Elem>| oddness(&space, &Expr::new(Complex::ONE, ops));
         for ops in [

@@ -573,8 +573,6 @@ mod tests {
     use fir::rng::Rng;
     use fir::sparse::Csr;
 
-    use fir::linalg::slice_norm;
-
     use crate::hilbert::{Charge, Sector};
 
     use crate::krylov::eigensolver::DEFAULT_RESTARTS;
@@ -585,6 +583,7 @@ mod tests {
 
     use crate::models::{hubbard_chain, hubbard_cluster};
     use crate::testing::{
+        assert_lowest_with_vectors, block_diagonal, dense_lowest, dense_lowest_with_vectors,
         diagonal_product, hermitian, product_by, product_with, supported_vector, trap,
     };
 
@@ -644,57 +643,6 @@ mod tests {
         );
     }
 
-    /// The `n_eigen` lowest eigenpairs of the dense matrix `a`.
-    fn dense_lowest(a: &DenseMat, n_eigen: usize) -> (Vec<f64>, Vec<Vec<Complex>>) {
-        let (w, v) = eigh(a).expect("eigh");
-        let eigenvalues: Vec<f64> = w.iter().take(n_eigen).copied().collect();
-        let eigenvectors: Vec<Vec<Complex>> = (0..n_eigen)
-            .map(|i| (0..a.nrows()).map(|r| v.get(r, i)).collect())
-            .collect();
-        (eigenvalues, eigenvectors)
-    }
-
-    /// Assert the Lanczos eigenpairs are the lowest dense ones within
-    /// `tol`, the vectors equal up to a phase, and the reported
-    /// residuals are the true ones.
-    fn assert_lowest_with_vectors(
-        found: &Eigenpairs,
-        expected: &[f64],
-        vectors: &[Vec<Complex>],
-        matvec: &Product,
-        tol: f64,
-    ) {
-        assert_eq!(found.eigenvalues().len(), expected.len());
-        for (i, ((&theta, v), reference)) in expected
-            .iter()
-            .zip((0..expected.len()).map(|i| found.eigenvector(i)))
-            .zip(vectors)
-            .enumerate()
-        {
-            assert!(
-                (found.eigenvalues()[i] - theta).abs() <= tol,
-                "eigenvalue {i}"
-            );
-            assert!((slice_norm(v) - 1.0).abs() < 1e-12);
-            let overlap = slice_dotc(reference, v).abs();
-            assert!((overlap - 1.0).abs() < 1e-8, "vector {i}: {overlap}");
-            let hv = matvec(v).expect("matvec");
-            let ritz = found.eigenvalues()[i];
-            let residual = v
-                .iter()
-                .zip(&hv)
-                .map(|(&x, &hx)| (hx - x * Complex::from(ritz)).abs_sqr())
-                .sum::<f64>()
-                .sqrt();
-            assert!(residual <= tol, "residual {i}: {residual}");
-            assert!(
-                (residual - found.residuals()[i]).abs() < 1e-14,
-                "reported residual {i}: {} vs {residual}",
-                found.residuals()[i]
-            );
-        }
-    }
-
     /// The lowest Ritz pairs are the lowest dense eigenpairs of random
     /// Hermitian matrices, real and complex.
     #[test]
@@ -703,7 +651,7 @@ mod tests {
         for real in [true, false] {
             let a = hermitian(30, real, &mut rng);
             let matvec = product_by(&a);
-            let (expected, vectors) = dense_lowest(&a, 3);
+            let (expected, vectors) = dense_lowest_with_vectors(&a, 3);
             let opts = EigensolverOpts {
                 n_eigen: 3,
                 tolerance: 1e-12,
@@ -835,7 +783,7 @@ mod tests {
                 .expect("table")
                 .to_csr(dim, dim);
             let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
-            let (expected, vectors) = dense_lowest(&csr.to_dense(), 5);
+            let (expected, vectors) = dense_lowest_with_vectors(&csr.to_dense(), 5);
             let opts = EigensolverOpts {
                 n_eigen: 5,
                 tolerance: 1e-12,
@@ -1035,21 +983,10 @@ mod tests {
         assert_eq!((dense.nrows(), dense.ncols()), (dim, dim));
         assert!(5 * dim * dim * size_of::<Complex>() <= 2 << 30);
         let start = Instant::now();
-        let (expected, vectors) = dense_lowest(&dense, 5);
+        let (expected, vectors) = dense_lowest_with_vectors(&dense, 5);
         eprintln!("dense spectrum in {:.1} s", start.elapsed().as_secs_f64());
-        let matvec = |x: &[Complex]| dense_lowest_product(&dense, x);
+        let matvec = product_by(&dense);
         assert_lowest_with_vectors(&found, &expected, &vectors, &matvec, 1e-12);
-    }
-
-    /// The product by the dense matrix `a`.
-    fn dense_lowest_product(a: &DenseMat, x: &[Complex]) -> Result<Vec<Complex>, Error> {
-        let mut y = vec![Complex::ZERO; a.nrows()];
-        for (i, y_i) in y.iter_mut().enumerate() {
-            for (j, &x_j) in x.iter().enumerate() {
-                *y_i += a.get(i, j) * x_j;
-            }
-        }
-        Ok(y)
     }
 
     /// The passes run on this thread since the last `forget`: the
@@ -1084,11 +1021,11 @@ mod tests {
     fn golden_cases() -> Vec<Case> {
         let mut rng = Xorshift64::new(3);
         let a = hermitian(60, false, &mut rng);
-        let (expected, _) = dense_lowest(&a, 3);
+        let expected = dense_lowest(&a, 3);
         let first: Case = (60, Box::new(product_with(a)), None, expected);
         let mut rng = Xorshift64::new(9);
         let a = hermitian(200, true, &mut rng);
-        let (expected, _) = dense_lowest(&a, 3);
+        let expected = dense_lowest(&a, 3);
         let second: Case = (200, Box::new(product_with(a)), None, expected);
         let model = hubbard_chain(4, 1.0, 4.0, 0.0).expect("model");
         let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
@@ -1099,7 +1036,7 @@ mod tests {
             .transitions(&model.space, &sector, &sector, 0.0)
             .expect("table")
             .to_csr(dim, dim);
-        let (expected, _) = dense_lowest(&csr.to_dense(), 3);
+        let expected = dense_lowest(&csr.to_dense(), 3);
         let start: Vec<Complex> = (0..dim).map(|k| Complex::from((k + 1) as f64)).collect();
         let third: Case = (
             dim,
@@ -1210,7 +1147,7 @@ mod tests {
             .transitions(&model.space, &sector, &sector, 0.0)
             .expect("table")
             .to_csr(dim, dim);
-        let (expected, _) = dense_lowest(&csr.to_dense(), 3);
+        let expected = dense_lowest(&csr.to_dense(), 3);
         let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
         let vector = dim * size_of::<Complex>();
         let opts = EigensolverOpts {
@@ -1272,7 +1209,7 @@ mod tests {
             })
         );
         let a = hermitian(4, true, &mut Xorshift64::new(1));
-        let (expected, _) = dense_lowest(&a, 1);
+        let expected = dense_lowest(&a, 1);
         let matvec = product_by(&a);
         let found = lanczos(4, &matvec, &EigensolverOpts::default()).expect("four states");
         assert!((found.eigenvalues()[0] - expected[0]).abs() < 1e-12);
@@ -1417,38 +1354,6 @@ mod tests {
         assert_eq!(starts(), 0);
     }
 
-    /// A block diagonal operator: an invariant subspace on the first
-    /// `inside` coordinates whose eigenvalues lie at least `0.1` above
-    /// the lowest one of the complement, with that lowest one.
-    fn block_diagonal(inside: usize, outside: usize, rng: &mut Xorshift64) -> (DenseMat, f64) {
-        let complement = hermitian(outside, false, rng);
-        let highest = eigh(&complement).expect("eigh").0[outside - 1];
-        let block = hermitian(inside, false, rng);
-        let lowest = eigh(&block).expect("eigh").0[0];
-        let shift = highest + 0.5 - lowest;
-        let dim = inside + outside;
-        let mut a = DenseMat::zeros(dim);
-        for r in 0..dim {
-            for c in 0..dim {
-                let value = if r < inside && c < inside {
-                    block.get(r, c)
-                        + if r == c {
-                            Complex::from(shift)
-                        } else {
-                            Complex::ZERO
-                        }
-                } else if r >= inside && c >= inside {
-                    complement.get(r - inside, c - inside)
-                } else {
-                    Complex::ZERO
-                };
-                a.set(r, c, value);
-            }
-        }
-        let lowest_inside = eigh(&block).expect("eigh").0[0] + shift;
-        (a, lowest_inside)
-    }
-
     /// A start vector inside an invariant subspace of more dimensions
     /// than the basis holds: the main search stays in it, the
     /// verification search finds the lowest pair of the complement.
@@ -1456,7 +1361,7 @@ mod tests {
     fn a_start_inside_an_invariant_subspace_is_rescued() {
         let (a, lowest_inside) = block_diagonal(8, 22, &mut Xorshift64::new(51));
         let dim = a.nrows();
-        let (expected, _) = dense_lowest(&a, 1);
+        let expected = dense_lowest(&a, 1);
         assert!(lowest_inside >= expected[0] + 0.1);
         let matvec = product_by(&a);
         let opts = EigensolverOpts {
@@ -1624,7 +1529,7 @@ mod tests {
             let entry = dense.get(r, r) + Complex::from(diagonal[r]);
             dense.set(r, r, entry);
         }
-        let (expected, vectors) = dense_lowest(&dense, 2);
+        let (expected, vectors) = dense_lowest_with_vectors(&dense, 2);
         assert!((expected[0] - 1.9).abs() < 1e-12);
         assert!((expected[1] - 2.0).abs() < 1e-9);
         assert!((slice_dotc(&vectors[0], &u).abs() - 1.0).abs() < 1e-10);

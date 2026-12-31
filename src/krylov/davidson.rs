@@ -605,13 +605,12 @@ mod tests {
     use crate::krylov::eigensolver::EigenMethod;
     use crate::models::Kanamori;
 
-    use crate::dense::eigh;
     use crate::krylov::lanczos;
     use crate::krylov::verification::{forget_passes, passes_run, verification_starts};
     use crate::models::{hubbard_chain, hubbard_cluster, kanamori_cluster};
     use crate::testing::{
-        assert_lowest, dense_lowest, diagonal_of, diagonal_of_sparse, diagonal_product, hermitian,
-        product_by, sparse, supported_vector, trap,
+        assert_lowest, block_diagonal, dense_lowest, diagonal_of, diagonal_of_sparse,
+        diagonal_product, hermitian, product_by, sparse, supported_vector, trap,
     };
 
     /// A diagonal operator near the trapped model with an off-diagonal
@@ -660,37 +659,6 @@ mod tests {
             }
         }
         a
-    }
-
-    /// A block diagonal operator: an invariant subspace on the first
-    /// `inside` coordinates whose eigenvalues lie at least `0.1` above
-    /// the lowest one of the complement, with that lowest one.
-    fn block_diagonal(inside: usize, outside: usize, rng: &mut Xorshift64) -> (DenseMat, f64) {
-        let complement = hermitian(outside, false, rng);
-        let highest = eigh(&complement).expect("eigh").0[outside - 1];
-        let block = hermitian(inside, false, rng);
-        let lowest = eigh(&block).expect("eigh").0[0];
-        let shift = highest + 0.5 - lowest;
-        let dim = inside + outside;
-        let mut a = DenseMat::zeros(dim);
-        for r in 0..dim {
-            for c in 0..dim {
-                let value = if r < inside && c < inside {
-                    block.get(r, c)
-                        + if r == c {
-                            Complex::from(shift)
-                        } else {
-                            Complex::ZERO
-                        }
-                } else if r >= inside && c >= inside {
-                    complement.get(r - inside, c - inside)
-                } else {
-                    Complex::ZERO
-                };
-                a.set(r, c, value);
-            }
-        }
-        (a, lowest + shift)
     }
 
     /// Four pairs of the 400-state sector of the 6-site Hubbard ring, and
