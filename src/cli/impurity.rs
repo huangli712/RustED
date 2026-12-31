@@ -399,7 +399,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     println!("entropy {:.15e}", state.entropy());
     println!("heat {:.15e}", state.heat_capacity());
     println!("ln-partition {:.15e}", state.ln_partition_function());
-    let occupations: Result<Vec<f64>, _> = modes.iter().map(|&mode| state.n(mode)).collect();
+    let occupations: Result<Vec<f64>, _> =
+        modes.iter().map(|&mode| state.occupation(mode)).collect();
     println!("occupation {}", row(&occupations.map_err(message)?));
     if let Some(boson) = phonon {
         let number = Expr::new(Complex::ONE, vec![Elem::Number(boson)]);

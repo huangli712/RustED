@@ -122,7 +122,7 @@ pub(crate) fn multiplets_of(
                 block,
                 BlockBasis::Projected(projection)
                     if matches!(projection.kind(), ProjectionRepr::Dense(_))
-                        && projection.from().len() == count(0)
+                        && projection.sector().len() == count(0)
                         && projection.len() == dimension
             )
         })

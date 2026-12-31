@@ -112,7 +112,7 @@ pub(crate) fn applied(a: &DenseMat, x: &[Complex]) -> Vec<Complex> {
 }
 
 /// The largest departure of a matrix from Hermiticity.
-pub(crate) fn hermiticity(m: &DenseMat) -> f64 {
+pub(crate) fn hermiticity_violation(m: &DenseMat) -> f64 {
     (0..m.nrows())
         .flat_map(|i| (0..m.ncols()).map(move |j| (m.get(i, j) - m.get(j, i).conj()).abs()))
         .fold(0.0, f64::max)

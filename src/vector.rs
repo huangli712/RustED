@@ -55,10 +55,10 @@ pub(crate) fn fresh_unit(
 /// halves the norm. Returns the norm of the result.
 pub(crate) fn orthogonalize(v: &mut [Complex], basis: &[Vec<Complex>]) -> f64 {
     let before = slice_norm(v);
-    project(v, basis);
+    project_out(v, basis);
     let mut after = slice_norm(v);
     if after < FRAC_1_SQRT_2 * before {
-        project(v, basis);
+        project_out(v, basis);
         after = slice_norm(v);
     }
     after
@@ -72,7 +72,7 @@ pub(crate) fn orthogonalize(v: &mut [Complex], basis: &[Vec<Complex>]) -> f64 {
 /// the result is the same whatever the threads; the chunks are shared
 /// among the threads when the feature `parallel` is on and the work is
 /// large.
-pub(crate) fn project(v: &mut [Complex], basis: &[Vec<Complex>]) {
+pub(crate) fn project_out(v: &mut [Complex], basis: &[Vec<Complex>]) {
     for block in basis.chunks(BLOCK) {
         #[cfg(feature = "parallel")]
         if v.len().saturating_mul(block.len()) >= PARALLEL_PROJECT {
@@ -218,7 +218,7 @@ mod tests {
         let mut v: Vec<Complex> = (0..dim).map(|_| rng.rand_complex(1.0)).collect();
         // the same removal, chunk after chunk on one thread
         let mut expected = v.clone();
-        project(&mut v, &basis);
+        project_out(&mut v, &basis);
         for block in basis.chunks(BLOCK) {
             let partials: Vec<Vec<Complex>> = expected
                 .chunks(CHUNK)
