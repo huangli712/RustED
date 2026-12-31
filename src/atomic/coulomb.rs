@@ -384,6 +384,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::models::kanamori_cluster;
+    use crate::testing::whole_sector;
 
     /// The space of the `order` spin orbitals `2 a + s` of one site and
     /// the orbitals `a`, and their ids.
@@ -443,7 +444,7 @@ mod tests {
             &(0..6).map(FactorId::new).collect::<Vec<_>>(),
         )
         .expect("expression");
-        let all = Sector::new(&cluster.space, &[]).expect("sector");
+        let all = whole_sector(&cluster.space);
         let ours = expr
             .transitions(&cluster.space, &all, &all, 0.0)
             .expect("table");

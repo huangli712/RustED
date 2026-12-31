@@ -147,9 +147,7 @@ pub fn crystal_field_wybourne(w: &Wybourne) -> Result<DenseMat, Error> {
 mod tests {
     use super::*;
 
-    use fir::toml::{Table, Value};
-
-    use fir::toml::parse;
+    use fir::toml::Value;
 
     use crate::atomic::field::CrystalField;
     use crate::dense::MatrixExt;
@@ -158,16 +156,8 @@ mod tests {
     use crate::atomic::harmonics::real_basis;
 
     use crate::testing::{
-        along, deviation, eigenvalues, entry, list, number, numbers, tables, values_close,
+        along, deviation, eigenvalues, entry, fixture, list, number, numbers, tables, values_close,
     };
-
-    /// The reference of `ref_cf.py`.
-    const REFERENCE: &str = include_str!("../../tests/fixtures/cf_f.toml");
-
-    /// The reference of the crystal field in the form of Wybourne.
-    fn reference() -> Table {
-        parse(REFERENCE).expect("the reference parses")
-    }
 
     /// The matrix of the `value`, the lists of its entries `[Re, Im]`.
     fn dense(value: &Value) -> DenseMat {
@@ -242,7 +232,7 @@ mod tests {
     /// tolerances of the reference.
     #[test]
     fn the_wybourne_field_is_the_numerical_integral() {
-        let reference = reference();
+        let reference = fixture!("cf_f.toml");
         let (atol, rtol) = (
             number(entry(&reference, "atol")),
             number(entry(&reference, "rtol")),
@@ -309,7 +299,7 @@ mod tests {
     /// three.
     #[test]
     fn the_wybourne_field_is_the_field_of_a_d_shell() {
-        let reference = reference();
+        let reference = fixture!("cf_f.toml");
         // the linear form `parameters` of the reference, at the `values`
         let form = |part: &str, names: &[&str], values: &[f64]| -> Vec<f64> {
             let width = numbers(along(&reference, &[part, "parameters", names[0]])).len();
