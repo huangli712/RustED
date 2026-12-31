@@ -172,34 +172,7 @@ mod tests {
 
     use fir::rng::Xorshift64;
 
-    use crate::testing::hermitian;
-
-    /// Largest entry of `a v - v diag(w)` and of `v^dag v - 1`.
-    fn defects(a: &DenseMat, w: &[f64], v: &DenseMat) -> (f64, f64) {
-        let n = a.nrows();
-        let mut residual = 0.0f64;
-        let mut unitary = 0.0f64;
-        for (j, wj) in w.iter().enumerate() {
-            for i in 0..n {
-                let mut av = Complex::ZERO;
-                for k in 0..n {
-                    av += a.get(i, k) * v.get(k, j);
-                }
-                residual = residual.max((av - v.get(i, j).scale(*wj)).abs());
-            }
-        }
-        for i in 0..n {
-            for j in 0..n {
-                let mut dot = Complex::ZERO;
-                for k in 0..n {
-                    dot += v.get(k, i).conj() * v.get(k, j);
-                }
-                let want = if i == j { Complex::ONE } else { Complex::ZERO };
-                unitary = unitary.max((dot - want).abs());
-            }
-        }
-        (residual, unitary)
-    }
+    use crate::testing::{defects, hermitian};
 
     /// A real symmetric matrix with a degenerate pair: `A v = w v`,
     /// `v^T v = 1` and the degenerate value twice.

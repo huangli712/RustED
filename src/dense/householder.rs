@@ -513,7 +513,7 @@ mod tests {
 
     use crate::dense::jacobi::eigh_complex as jacobi_complex;
     use crate::dense::jacobi::eigh_real as jacobi_real;
-    use crate::testing::hermitian;
+    use crate::testing::{defects, hermitian};
 
     /// An eigensolver of this module.
     type Solver = fn(&DenseMat) -> Result<(Vec<f64>, DenseMat), Error>;
@@ -556,27 +556,6 @@ mod tests {
     /// Frobenius norm of `a`.
     fn frobenius(a: &DenseMat) -> f64 {
         a.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
-    }
-
-    /// Largest entry of `a v - v diag(w)` and of `v^dag v - 1`.
-    fn defects(a: &DenseMat, w: &[f64], v: &DenseMat) -> (f64, f64) {
-        let n = a.nrows();
-        let av = a.matmul(v);
-        let mut residual = 0.0f64;
-        for (j, &wj) in w.iter().enumerate() {
-            for i in 0..n {
-                residual = residual.max((av.get(i, j) - v.get(i, j).scale(wj)).abs());
-            }
-        }
-        let gram = v.adjoint().matmul(v);
-        let mut unitary = 0.0f64;
-        for i in 0..n {
-            for j in 0..n {
-                let want = if i == j { Complex::ONE } else { Complex::ZERO };
-                unitary = unitary.max((gram.get(i, j) - want).abs());
-            }
-        }
-        (residual, unitary)
     }
 
     /// The full check of one decomposition by `solve`: the eigenvalues
