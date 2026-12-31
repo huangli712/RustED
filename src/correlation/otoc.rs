@@ -38,7 +38,7 @@ mod tests {
     use fir::math::max_abs_diff;
 
     use crate::dense::MatrixExt;
-    use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
+    use crate::hilbert::{Factor, FactorId, Space, Spin};
     use crate::models::Kanamori;
     use crate::operators::{Elem, Expr, Term};
     use crate::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
@@ -47,16 +47,11 @@ mod tests {
     use crate::models::kanamori_cluster;
     use crate::operators::constant;
 
-    use crate::testing::{fock_blocks, hubbard, thermal};
+    use crate::testing::{fock_blocks, hubbard, number_operator, thermal, whole_matrix};
 
     /// `1 - 2 n` of the `mode`.
     fn flip(mode: FactorId) -> Expr {
         constant(Complex::ONE) - Expr::new(Complex::from(2.0), vec![Elem::Number(mode)])
-    }
-
-    /// `n` of the `mode`.
-    fn occupation(mode: FactorId) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Number(mode)])
     }
 
     /// A single fermionic level of the energy `eps`: its space,
@@ -94,12 +89,6 @@ mod tests {
             &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution")
-    }
-
-    /// The matrix of the expression on the whole space.
-    fn dense(space: &Space, expr: &Expr) -> DenseMat {
-        let all = Sector::new(space, &[]).expect("sector");
-        expr.assemble(space, &all, &all, 0.0).expect("assemble")
     }
 
     /// The operator product `a b`, term by term.
@@ -181,7 +170,7 @@ mod tests {
         let (space, h) = hubbard(2, -0.6, 1.4, 0.2);
         let (nt, dt, beta) = (24, 0.07, 5.0);
         let mode = FactorId::new(0);
-        let (w, v) = (flip(mode), occupation(FactorId::new(2)));
+        let (w, v) = (flip(mode), number_operator(1.0, 2));
         let evolution = evolve(
             &h,
             &h,
@@ -194,13 +183,13 @@ mod tests {
                 observables: &[w.clone(), v.clone()],
             },
         );
-        let (dense_h, dense_v) = (dense(&space, &h), dense(&space, &v));
+        let (dense_h, dense_v) = (whole_matrix(&h, &space), whole_matrix(&v, &space));
         // `W` the first observable, `V` the second
         let found = evolution.otoc(1, 2).expect("otoc");
         let expected = reference(
             &dense_h,
             &dense_h,
-            &dense(&space, &w),
+            &whole_matrix(&w, &space),
             &dense_v,
             beta,
             nt,
@@ -214,7 +203,7 @@ mod tests {
         let expected = reference(
             &dense_h,
             &dense_h,
-            &dense(&space, &c),
+            &whole_matrix(&c, &space),
             &dense_v,
             beta,
             nt,
@@ -245,10 +234,10 @@ mod tests {
         );
         let found = evolution.otoc(0, 1).expect("otoc");
         let expected = reference(
-            &dense(space, h),
-            &dense(space, h),
-            &dense(space, &w),
-            &dense(space, &v),
+            &whole_matrix(h, space),
+            &whole_matrix(h, space),
+            &whole_matrix(&w, space),
+            &whole_matrix(&v, space),
             beta,
             nt,
             dt,
@@ -263,7 +252,7 @@ mod tests {
     fn the_start_is_the_thermal_expectation() {
         let (space, h) = hubbard(2, -0.6, 1.4, 0.2);
         let (mode, nt, dt, beta) = (FactorId::new(0), 4, 0.1, 5.0);
-        let (w, v) = (flip(mode), occupation(FactorId::new(2)));
+        let (w, v) = (flip(mode), number_operator(1.0, 2));
         let evolution = evolve(
             &h,
             &h,
@@ -416,9 +405,9 @@ mod tests {
         );
         let found = evolution.otoc(0, 1).expect("otoc");
         // the propagators of `h`
-        let dense_h = dense(&space, &h);
+        let dense_h = whole_matrix(&h, &space);
         let (e, x) = eigh(&dense_h).expect("eigh");
-        let (dense_w, dense_v) = (dense(&space, &w), dense(&space, &v));
+        let (dense_w, dense_v) = (whole_matrix(&w, &space), whole_matrix(&v, &space));
         let dim = dense_h.nrows() as f64;
         for (n, f) in found.iter().enumerate() {
             let phases: Vec<Complex> = e

@@ -272,13 +272,13 @@ mod tests {
     use super::*;
     use std::slice::from_ref;
 
-    use crate::hilbert::{Factor, Space, Spin};
+    use crate::hilbert::Space;
     use crate::operators::{Elem, Expr, Term};
     use crate::realtime::{OperatorEvolutionOpts, TrackSpec};
     use crate::thermal::ThermalState;
 
     use crate::realtime::midpoint_steps;
-    use crate::testing::{fock_blocks, hubbard, quarter_level, thermal};
+    use crate::testing::{fock_blocks, hubbard, hubbard_site, quarter_level, thermal};
 
     /// The windows of the tests.
     const WINDOWS: [WignerWindow; 3] = [
@@ -408,19 +408,7 @@ mod tests {
     /// The Hubbard atom, the level `eps` and the repulsion `u`: its
     /// space and Hamiltonian.
     fn atom(eps: f64, u: f64) -> (Space, Expr) {
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("Space::new");
+        let space = hubbard_site().0;
         let h = Expr::from_terms(vec![
             Term::new(Complex::from(eps), vec![Elem::Number(FactorId::new(0))]),
             Term::new(Complex::from(eps), vec![Elem::Number(FactorId::new(1))]),

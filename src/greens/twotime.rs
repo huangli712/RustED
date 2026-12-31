@@ -268,7 +268,9 @@ pub fn evolve_greens(
 mod tests {
     use super::*;
 
-    use crate::hilbert::{Factor, Sector};
+    use crate::hilbert::Factor;
+
+    use crate::testing::whole_block;
 
     #[test]
     fn boson_pairs_are_correlators_but_not_fermion_greens() {
@@ -278,7 +280,7 @@ mod tests {
             n_max: 2,
         }])
         .expect("space");
-        let blocks = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let blocks = whole_block(&space);
         let mode = FactorId::new(0);
         let steps = [Expr::new(Complex::ONE, vec![Elem::Number(mode)])];
         let start = TwoTimeStart::States(vec![(

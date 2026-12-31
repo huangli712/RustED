@@ -361,7 +361,7 @@ mod tests {
     use crate::models::hubbard_chain;
     use crate::operators::constant;
 
-    use crate::testing::{atom, gauss, hubbard, ordered_diagonal, thermal};
+    use crate::testing::{atom, gauss, hubbard, ordered_diagonal, thermal, zeeman};
 
     /// The coefficient matrix `a_ij` of a quadratic operator
     /// `sum a_ij c^dag_i c_j`.
@@ -447,9 +447,7 @@ mod tests {
         let mut sz = constant(Complex::ZERO);
         for site in 0..2 {
             let (up, down) = (dimer.mode(site, Spin::Up), dimer.mode(site, Spin::Down));
-            hamiltonian = hamiltonian
-                + Expr::new(Complex::from(-h / 2.0), vec![Elem::Number(up)])
-                + Expr::new(Complex::from(h / 2.0), vec![Elem::Number(down)]);
+            hamiltonian = hamiltonian + zeeman(h, up, down);
             sz = sz
                 + Expr::new(Complex::from(0.5), vec![Elem::Number(up)])
                 + Expr::new(Complex::from(-0.5), vec![Elem::Number(down)]);

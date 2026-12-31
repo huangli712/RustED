@@ -620,6 +620,7 @@ mod tests {
 
     use crate::testing::{
         atom, empty_level, fock_blocks, hubbard, lehmann, quarter_level, slices_close, thermal,
+        whole_block, whole_sector,
     };
 
     const GRID: [f64; 6] = [0.0, 0.3, 1.7, 4.0, 12.5, -0.9];
@@ -633,7 +634,6 @@ mod tests {
         lehmann_single(state, opts).expect("lehmann")
     }
 
-    /// The times of the tests of the real-time functions.
     /// One channel `(a, a)` of the mode `a`.
     fn diagonal(a: FactorId) -> LehmannOpts {
         LehmannOpts {
@@ -1028,7 +1028,7 @@ mod tests {
         let les = lehmann.greens_les(0, 0, &GRID).expect("les");
         let ret = lehmann.greens_ret(0, 0, &GRID).expect("ret");
 
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let dense = h.assemble(&space, &all, &all, 0.0).expect("assemble");
         let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(a)])
             .assemble(&space, &all, &all, 0.0)
@@ -1266,7 +1266,7 @@ mod tests {
         let diag = diagonalize(
             &h,
             &space,
-            &[BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))],
+            &whole_block(&space),
             &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
@@ -1286,7 +1286,7 @@ mod tests {
     #[test]
     fn a_vacuum_projection_cannot_supply_the_addition_spectrum() {
         let (space, modes) = crate::testing::modes(1);
-        let sector = Sector::new(&space, &[]).expect("parent");
+        let sector = whole_sector(&space);
         let vacuum =
             Projection::new(sector, DenseMat::from_real(2, 1, &[1.0, 0.0])).expect("vacuum");
         let diag = diagonalize(

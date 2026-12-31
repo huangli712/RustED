@@ -363,7 +363,7 @@ mod tests {
     use crate::correlation::TwoParticleOpts;
     use crate::dense::MatrixExt;
     use crate::greens::LehmannOpts;
-    use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
+    use crate::hilbert::{Factor, FactorId, Space, Spin};
     use crate::operators::Elem;
 
     use crate::correlation::susceptibility;
@@ -373,12 +373,9 @@ mod tests {
     use crate::models::hubbard_chain;
     use crate::operators::constant;
 
-    use crate::testing::{atom, c, cd, hubbard, ordered_diagonal, thermal};
-
-    /// The occupation of the mode.
-    fn n(mode: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(mode))])
-    }
+    use crate::testing::{
+        atom, c, cd, hubbard, number_operator, ordered_diagonal, thermal, whole_sector,
+    };
 
     /// The jump of the function across its first two times meeting at
     /// `tau`, the other times in `rest`: twice the difference at `1e-5`
@@ -421,7 +418,10 @@ mod tests {
     fn both_statistics_refuse_overflowing_frequencies() {
         let (space, h) = hubbard(1, 0.0, 1.0, 0.5);
         let state = thermal(&h, &space, f64::MIN_POSITIVE);
-        for ops in [[c(0), cd(0)], [n(0), n(0)]] {
+        for ops in [
+            [c(0), cd(0)],
+            [number_operator(1.0, 0), number_operator(1.0, 0)],
+        ] {
             let function = MultiTime::new(&state, &ops, &MultiTimeOpts::default()).expect("multi");
             assert!(function.imfreq(&[0]).expect("lowest")[0].is_finite());
             assert!(matches!(function.imfreq(&[1]), Err(Error::InvalidInput(_))));
@@ -534,8 +534,11 @@ mod tests {
         let opts = MultiTimeOpts::default();
 
         // `{c_0(t), c^dag_0(t)}` is the identity: the jump is `<n_1>`
-        let function = MultiTime::new(&state, &[c(0), cd(0), n(1)], &opts).expect("multi");
-        let expected = state.expectation(&n(1)).expect("expectation");
+        let function =
+            MultiTime::new(&state, &[c(0), cd(0), number_operator(1.0, 1)], &opts).expect("multi");
+        let expected = state
+            .expectation(&number_operator(1.0, 1))
+            .expect("expectation");
         for tau in [0.4, 1.7, 3.3] {
             let found = jump(&function, tau, &[]);
             assert!(
@@ -545,7 +548,8 @@ mod tests {
         }
 
         // `{c_0(t), c_1(t)}` vanishes: there is no jump
-        let function = MultiTime::new(&state, &[c(0), c(1), n(1)], &opts).expect("multi");
+        let function =
+            MultiTime::new(&state, &[c(0), c(1), number_operator(1.0, 1)], &opts).expect("multi");
         for tau in [0.4, 1.7, 3.3] {
             let found = jump(&function, tau, &[]);
             assert!(found.abs() < 1e-9, "tau {tau}: {found:?}");
@@ -697,7 +701,7 @@ mod tests {
                 spin: Spin::Up,
             }])
             .expect("space");
-            let h = n(0).scale(Complex::from(level));
+            let h = number_operator(1.0, 0).scale(Complex::from(level));
             let state = thermal(&h, &space, beta);
             // the chain of the occupied level, the only one: `c`
             // annihilates the empty level
@@ -796,7 +800,7 @@ mod tests {
             MultiTime::new(&state, &[string.clone(), dagger.clone()], &opts).expect("multi");
         let found = function.imfreq(&ns).expect("matsubara");
         assert!(found.iter().any(|z| z.abs() > 1e-3));
-        let whole = Sector::new(&space, &[]).expect("sector");
+        let whole = whole_sector(&space);
         let dense = |op: &Expr| op.assemble(&space, &whole, &whole, 0.0).expect("block");
         let (evals, vectors) = eigh(&dense(&h)).expect("eigh");
         let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
@@ -828,9 +832,18 @@ mod tests {
         }
 
         // an even pair is the bosonic correlation
-        let pair = MultiTime::new(&state, &[n(0), n(1)], &opts).expect("multi");
+        let pair = MultiTime::new(
+            &state,
+            &[number_operator(1.0, 0), number_operator(1.0, 1)],
+            &opts,
+        )
+        .expect("multi");
         let found = pair.imfreq(&ns).expect("matsubara");
-        let chi = susceptibility(&state, &[(n(0), n(1))]).expect("susceptibility");
+        let chi = susceptibility(
+            &state,
+            &[(number_operator(1.0, 0), number_operator(1.0, 1))],
+        )
+        .expect("susceptibility");
         let expected = chi.imfreq(0, &ns).expect("imfreq");
         assert!(max_abs_diff(&found, &expected) < 1e-12);
 
@@ -912,7 +925,8 @@ mod tests {
             // an index out of range are refused
             let three = MultiTime::new(state, &[c(0), c(1), cd(1), cd(0)], &opts).expect("multi");
             assert!(matches!(three.imfreq(&[0]), Err(Error::InvalidInput(_))));
-            let mixed = MultiTime::new(state, &[c(0), n(0)], &opts).expect("multi");
+            let mixed =
+                MultiTime::new(state, &[c(0), number_operator(1.0, 0)], &opts).expect("multi");
             assert!(matches!(mixed.imfreq(&[0]), Err(Error::InvalidInput(_))));
             assert!(matches!(
                 function.imfreq(&[1 << 53]),
@@ -981,10 +995,10 @@ mod tests {
         // an operator at a time whose terms are of both parities; an
         // even operator and a sum of odd operators are taken
         assert!(matches!(
-            build(&[n(0) + c(1), c(1)]),
+            build(&[number_operator(1.0, 0) + c(1), c(1)]),
             Err(Error::InvalidInput(_))
         ));
-        assert!(build(&[n(0), c(1)]).is_ok());
+        assert!(build(&[number_operator(1.0, 0), c(1)]).is_ok());
         assert!(build(&[c(0) + c(1), c(1)]).is_ok());
         // an operator naming a mode outside the space: refused by the
         // operator layer, no panic on its parity
@@ -1124,14 +1138,17 @@ mod tests {
                 Elem::Annihilate(FactorId::new(0)),
             ],
         );
-        let mixed = n(0) + c(1);
+        let mixed = number_operator(1.0, 0) + c(1);
         // the operators and whether the two at the times are both odd
         let cases = [
-            (vec![n(0), plus.clone(), mixed.clone()], false),
+            (
+                vec![number_operator(1.0, 0), plus.clone(), mixed.clone()],
+                false,
+            ),
             (vec![plus, minus, sz], false),
-            (vec![n(0), c(1), mixed.clone()], false),
+            (vec![number_operator(1.0, 0), c(1), mixed.clone()], false),
             (vec![three.clone(), cd(0), mixed.clone()], true),
-            (vec![c(0) + c(1), three, n(0)], true),
+            (vec![c(0) + c(1), three, number_operator(1.0, 0)], true),
             (vec![c(1), cd(0), mixed.clone()], true),
         ];
         let times = [
@@ -1175,7 +1192,7 @@ mod tests {
             }
         }
         assert!(matches!(
-            MultiTime::new(&state, &[mixed, c(1), n(0)], &opts),
+            MultiTime::new(&state, &[mixed, c(1), number_operator(1.0, 0)], &opts),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -1194,9 +1211,9 @@ mod tests {
         let models = [(space, h, 20.0, 1e-6), (dimer.0, dimer.1, 5.0, 0.05)];
         let cases: Vec<Vec<Expr>> = vec![
             vec![c(0), c(1), cd(1), cd(0)],
-            vec![c(0), cd(0), n(0)],
-            vec![n(0), cd(1), c(1)],
-            vec![n(0), n(1)],
+            vec![c(0), cd(0), number_operator(1.0, 0)],
+            vec![number_operator(1.0, 0), cd(1), c(1)],
+            vec![number_operator(1.0, 0), number_operator(1.0, 1)],
         ];
         // the times as fractions of the inverse temperature, decreasing
         let points: Vec<Vec<Vec<f64>>> = vec![
@@ -1215,7 +1232,7 @@ mod tests {
             let cut = state.clone().truncate(cutoff).expect("truncate");
             let plain = state.clone().truncate(0.0).expect("zero").state;
             // the dense weights decide which eigenstates the cutoff masks
-            let (evals, _) = ordered_diagonal(&space, &h, &[], &[], &n(0));
+            let (evals, _) = ordered_diagonal(&space, &h, &[], &[], &number_operator(1.0, 0));
             let weights = boltzmann_weights(&evals, beta);
             let hidden: Vec<usize> = (0..evals.len()).filter(|&i| weights[i] < cutoff).collect();
             assert!(!hidden.is_empty() && hidden.len() < evals.len());

@@ -241,17 +241,13 @@ pub fn contour_green(
 mod tests {
     use super::*;
 
-    use fir::toml::Value;
-
-    use fir::toml::parse;
-
     use crate::greens::LehmannOpts;
     use crate::hilbert::{FactorId, Spin};
     use crate::models::Model;
 
     use crate::greens::lehmann_single;
     use crate::models::hubbard_dimer;
-    use crate::testing::{entry, list, number, tables, thermal};
+    use crate::testing::{entry, fixture, list, number, tables, text, thermal};
 
     /// The channels of the fixture: the mode 0 with itself and with the
     /// mode 2, the spin up of the site 0 with the spin up of the site 1.
@@ -468,8 +464,7 @@ mod tests {
     /// branches and three pairs of points each.
     #[test]
     fn the_contour_agrees_with_the_definition_by_dense_matrices() {
-        let fixture =
-            parse(include_str!("../../tests/fixtures/contour.toml")).expect("contour.toml");
+        let fixture = fixture!("contour.toml");
         assert_eq!(number(entry(&fixture, "t")), 0.5);
         assert_eq!(number(entry(&fixture, "u")), 1.0);
         assert_eq!(number(entry(&fixture, "mu")), 0.3);
@@ -597,14 +592,6 @@ mod tests {
             ),
             Err(error) => panic!("another refusal: {error}"),
             Ok(_) => panic!("a truncated representation was taken"),
-        }
-    }
-
-    /// The text `value`.
-    fn text(value: &Value) -> &str {
-        match value {
-            Value::String(found) => found,
-            other => panic!("a text, not {}", other.type_name()),
         }
     }
 }

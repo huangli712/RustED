@@ -464,32 +464,21 @@ mod tests {
 
     use std::cell::Cell;
 
+    use fir::math::trapezoid;
+
     use crate::dense::MatrixExt;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::greens::LehmannOpts;
-    use crate::hilbert::{Factor, Spin};
+
     use crate::operators::Term;
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::greens::lehmann_single;
     use crate::realtime::floquet;
-    use crate::testing::{fock_blocks, hubbard, thermal, whole_matrix};
-
-    /// A single fermionic mode: its space.
-    fn one_mode() -> Space {
-        Space::new(vec![Factor::Fermion {
-            site: 0,
-            orbital: 0,
-            spin: Spin::Up,
-        }])
-        .expect("Space::new")
-    }
-
-    /// The one block of the whole `space`.
-    fn whole_block(space: &Space) -> Vec<BlockBasis> {
-        vec![BlockBasis::Fock(Sector::new(space, &[]).expect("sector"))]
-    }
+    use crate::testing::{
+        absorption, fock_blocks, hubbard, modes, sambe_matrix, thermal, whole_block, whole_matrix,
+    };
 
     /// The two-level system `delta sigma_z` on one fermionic mode,
     /// `sigma_z = 1 - 2 n`: the occupied mode is the lower level.
@@ -504,7 +493,7 @@ mod tests {
     /// The spectrum and every micromotion pass use the same sampled drive.
     #[test]
     fn the_drive_is_sampled_once_per_midpoint() {
-        let space = one_mode();
+        let space = modes(1).0;
         let samples = Cell::new(0);
         let green = floquet_green(
             &space,
@@ -531,7 +520,7 @@ mod tests {
     /// whole periods must not change their Gibbs weights.
     #[test]
     fn gibbs_keeps_the_upper_zone_endpoint() {
-        let space = one_mode();
+        let space = modes(1).0;
         let period = TAU / 4.0;
         let vacuum = 1.0 / (1.0 + 3.0_f64.exp());
         for reference in [-2.0, -6.0, 2.0] {
@@ -584,23 +573,6 @@ mod tests {
         move |t| bare(delta) + circular(amplitude, ohm)(t)
     }
 
-    /// `P = sum_s c^dag_{0 s} c_{1 s}` on the Hubbard dimer.
-    fn transfer() -> Expr {
-        Expr::from_terms(
-            (0..2)
-                .map(|s| {
-                    Term::new(
-                        Complex::ONE,
-                        vec![
-                            Elem::Create(FactorId::new(s)),
-                            Elem::Annihilate(FactorId::new(s + 2)),
-                        ],
-                    )
-                })
-                .collect(),
-        )
-    }
-
     /// The Hubbard dimer under the hopping `t + a e^{-i om t}` and its
     /// adjoint, a circular drive: `H(t) = h0 + e^{-i om t} a P +
     /// e^{i om t} a P^dag`.
@@ -608,48 +580,9 @@ mod tests {
         move |time| {
             let coef = Complex::from_polar(a, -ohm * time);
             let (_, h0) = hubbard(2, t, u, mu);
-            let p = transfer();
+            let p = absorption();
             h0 + p.clone().scale(coef) + p.dagger().scale(coef.conj())
         }
-    }
-
-    /// The Sambe space of the drive `h0 + e^{i om t} plus + e^{-i om t}
-    /// minus`, truncated to `photons` components on either side: its
-    /// eigenvalues, the quasi-energies with their replicas, and its
-    /// eigenvectors, the components `A_nu` of a Floquet state
-    /// `|u_A(t)> = sum_nu e^{i nu om t} |A_nu>` in the rows
-    /// `nu + photons`.
-    fn sambe(
-        h0: &DenseMat,
-        plus: &DenseMat,
-        minus: &DenseMat,
-        ohm: f64,
-        photons: usize,
-    ) -> (Vec<f64>, DenseMat) {
-        let dim = h0.nrows();
-        let count = 2 * photons + 1;
-        let mut hf = DenseMat::zeros(dim * count);
-        for k in 0..count {
-            let n = k as f64 - photons as f64;
-            for a in 0..dim {
-                for b in 0..dim {
-                    let shift = if a == b {
-                        Complex::from(n * ohm)
-                    } else {
-                        Complex::ZERO
-                    };
-                    hf.set(k * dim + a, k * dim + b, h0.get(a, b) + shift);
-                    if k + 1 < count {
-                        hf.set((k + 1) * dim + a, k * dim + b, plus.get(a, b));
-                    }
-                    if k > 0 {
-                        hf.set((k - 1) * dim + a, k * dim + b, minus.get(a, b));
-                    }
-                }
-            }
-        }
-        let (levels, vectors) = eigh(&hf).expect("eigh");
-        (levels, vectors)
     }
 
     /// The largest distance of two rows of values.
@@ -658,15 +591,6 @@ mod tests {
             .zip(other)
             .map(|(p, q)| (*p - *q).abs())
             .fold(0.0_f64, f64::max)
-    }
-
-    /// The integral of a row of values on the grid of the step `step`,
-    /// by the trapezoid.
-    fn integral(values: &[f64], step: f64) -> f64 {
-        values
-            .windows(2)
-            .map(|pair| 0.5 * (pair[0] + pair[1]) * step)
-            .sum()
     }
 
     /// The Sambe space as the reference of a Floquet Green's function:
@@ -687,7 +611,8 @@ mod tests {
 
     impl Sambe {
         fn new(h0: &DenseMat, plus: &DenseMat, minus: &DenseMat, ohm: f64, photons: usize) -> Self {
-            let (levels, vectors) = sambe(h0, plus, minus, ohm, photons);
+            let (levels, vectors) =
+                eigh(&sambe_matrix(h0, plus, minus, ohm, photons)).expect("eigh");
             let dim = h0.nrows();
             let central = |k: usize| -> f64 {
                 (photons * dim..(photons + 1) * dim)
@@ -1129,7 +1054,7 @@ mod tests {
     fn the_driven_two_level_system_keeps_the_sum_rule() {
         let (delta, amplitude, ohm) = (0.6, 0.9, 2.0);
         let period = TAU / ohm;
-        let space = one_mode();
+        let space = modes(1).0;
         let blocks = whole_block(&space);
         let mode = FactorId::new(0);
         let opts = FloquetGreenOpts {
@@ -1165,7 +1090,7 @@ mod tests {
             .spectral_function(0, 0, &omega, shape)
             .expect("the spectral function");
         // the sum rule, the tails of the Lorentzians left out
-        let total = integral(&found, 0.01);
+        let total = trapezoid(&found, 0.01);
         assert!(
             (total - 1.0).abs() <= 3e-3,
             "the integral of the spectral function {total}"
@@ -1291,7 +1216,10 @@ mod tests {
             photons: 4,
             ..FloquetGreenOpts::default()
         };
-        let (statics, p) = (whole_matrix(&h0, &space), whole_matrix(&transfer(), &space));
+        let (statics, p) = (
+            whole_matrix(&h0, &space),
+            whole_matrix(&absorption(), &space),
+        );
         let sambe = Sambe::new(
             &statics,
             &p.adjoint().scaled(Complex::from(a)),
@@ -1442,7 +1370,7 @@ mod tests {
         let found = green
             .spectral_function(0, 0, &omega, shape)
             .expect("the spectral function");
-        let total = integral(&found, 0.1);
+        let total = trapezoid(&found, 0.1);
         // the tails of the lines beyond the window are left out
         assert!(
             (0.97..=1.0 + 1e-12).contains(&total),

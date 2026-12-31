@@ -114,17 +114,18 @@ mod tests {
 
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagonalizationOpts;
-    use crate::hilbert::{Factor, Sector, Space, Spin};
+    use crate::hilbert::{Factor, Space, Spin};
     use crate::models::{Heisenberg, Model};
 
     use crate::diagonalization::diagonalize;
     use crate::models::heisenberg_cluster;
     use crate::operators::{constant, spin_dot, spin_total_squared};
+    use crate::testing::whole_sector;
 
     /// The thermal state at the inverse temperature `beta` of the
     /// `model` on the whole space.
     fn state(model: &Model, beta: f64) -> ThermalState {
-        let sector = Sector::new(&model.space, &[]).expect("sector");
+        let sector = whole_sector(&model.space);
         let diagonalized = diagonalize(
             &model.hamiltonian,
             &model.space,
@@ -308,7 +309,7 @@ mod tests {
             },
         ])
         .expect("space");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let diagonalized = diagonalize(
             &constant(Complex::ZERO),
             &space,
