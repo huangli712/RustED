@@ -550,7 +550,7 @@ mod tests {
     /// transform, also one with as many columns as its sector has
     /// states.
     #[test]
-    fn connect_with_projected_blocks() {
+    fn connect_works_with_projected_blocks() {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
         let mut rng = Xorshift64::new(2026_1205);
         let diag = random_eigenbases(&space, mixed_blocks(&space, &mut rng), &mut rng);

@@ -319,7 +319,7 @@ mod tests {
     /// half-filled sector, and the other particle-number sectors are
     /// not closed under it.
     #[test]
-    fn particle_hole_at_half_filling() {
+    fn particle_hole_joins_the_half_filled_sectors() {
         let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("model");
         // c -> (-1)^site c^dag keeps the hopping of the bipartite chain
         let mut modes = Vec::new();
@@ -441,7 +441,7 @@ mod tests {
 
     /// The unitary of the symmetry on its sector, `R |s> = phase |image>`:
     /// a matrix from the image of every state.
-    fn unitary(symmetry: &Z2) -> DenseMat {
+    fn unitary_matrix(symmetry: &Z2) -> DenseMat {
         let dim = symmetry.sector().len();
         let mut r = DenseMat::zeros_shape(dim, dim);
         for s in 0..dim {
@@ -523,7 +523,7 @@ mod tests {
         ));
         for (sector, factors) in cases {
             let symmetry = Z2::new(&model.space, &sector, &factors).expect("symmetry");
-            let r = unitary(&symmetry);
+            let r = unitary_matrix(&symmetry);
             for parity in [Parity::Even, Parity::Odd] {
                 let projection = symmetry.projection(parity).expect("projection");
                 if projection.is_empty() {
@@ -572,7 +572,7 @@ mod tests {
         let modes: Vec<(FactorId, f64)> = (0..3).map(|k| (FactorId::new(k), 1.0)).collect();
         let symmetry = Z2::new(&space, &sector, &particle_hole(&modes)).expect("symmetry");
         assert!((0..sector.len()).any(|s| symmetry.image(s).1.im != 0.0));
-        let r = unitary(&symmetry);
+        let r = unitary_matrix(&symmetry);
         for parity in [Parity::Even, Parity::Odd] {
             let projection = symmetry.projection(parity).expect("projection");
             assert!(matches!(projection.kind, ProjectionRepr::Dense(_)));

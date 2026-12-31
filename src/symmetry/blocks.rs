@@ -191,7 +191,7 @@ fn cut_blocks(
             Ok(group) => {
                 let mut blocks = Vec::new();
                 for irrep in group.irreps() {
-                    for projection in group.project(&irrep)? {
+                    for projection in group.projection(&irrep)? {
                         blocks.push(BlockBasis::Projected(projection));
                     }
                 }

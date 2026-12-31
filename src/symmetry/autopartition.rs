@@ -501,7 +501,7 @@ mod tests {
     /// every elementary ladder operator at most one block per row and
     /// per column.
     #[test]
-    fn zigzag_of_random_hoppings() {
+    fn the_zigzag_leaves_one_block_per_row_and_column() {
         let (space, ids) = spinless(5);
         let opts = PartitionOpts::default();
         let mut rng = Xorshift64::new(11);

@@ -19,7 +19,7 @@ pub(crate) use schedule::SampleRange;
 pub(crate) use shards::{Kept, ShardLabels, ShardView};
 
 pub(crate) use admission::admit_samples;
-pub(crate) use jackknife::{stratified, stratum_totals};
+pub(crate) use jackknife::{stratified_variances, stratum_totals};
 pub(crate) use schedule::over;
 pub(crate) use shards::{check_distinct, splice};
 pub(crate) use starts::{

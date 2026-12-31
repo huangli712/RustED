@@ -225,7 +225,7 @@ pub(super) fn search(
         .sqrt();
     if residual > opts.tolerance {
         return Err(Error::NotConverged {
-            iterations: found.iterations(),
+            iterations: found.products(),
             residual,
         });
     }
@@ -233,7 +233,7 @@ pub(super) fn search(
         energy,
         state,
         residual,
-        iterations: found.iterations(),
+        iterations: found.products(),
     })
 }
 
@@ -242,7 +242,12 @@ pub(super) fn search(
 /// `taken` kept ones: the seeds of `diagonalize_thermal`. The `fallback`
 /// tells the draw apart from the ones before it, a start vector that
 /// lies in the span of the kept states being drawn again.
-pub(super) fn generic(block: usize, taken: usize, dim: usize, fallback: usize) -> Vec<Complex> {
+pub(super) fn generic_start(
+    block: usize,
+    taken: usize,
+    dim: usize,
+    fallback: usize,
+) -> Vec<Complex> {
     let mut noise = Lcg::new(
         mix_seed(SEED, block, taken) ^ (fallback as u64).wrapping_mul(0x1656_677B_19E3_7ADC),
     );
@@ -254,7 +259,7 @@ pub(super) fn generic(block: usize, taken: usize, dim: usize, fallback: usize) -
 ///
 /// # Errors
 /// Returns the errors of `diagonalize_lowest`.
-pub(super) fn lowest(
+pub(super) fn lowest_with_table(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
@@ -295,7 +300,7 @@ pub(super) fn lowest(
             evals: pairs.eigenvalues().to_vec(),
             evecs,
             residuals: pairs.residuals().to_vec(),
-            iterations: pairs.iterations(),
+            iterations: pairs.products(),
         });
     }
     Ok(PartialSpectrum {
@@ -523,8 +528,8 @@ mod tests {
             ..EigensolverOpts::default()
         };
         let plan = (&opts, Shard::whole());
-        let table = lowest(&h, &space, &blocks, plan, true).expect("table");
-        let rows = lowest(&h, &space, &blocks, plan, false).expect("rows");
+        let table = lowest_with_table(&h, &space, &blocks, plan, true).expect("table");
+        let rows = lowest_with_table(&h, &space, &blocks, plan, false).expect("rows");
         for (a, b) in table.blocks.iter().zip(&rows.blocks) {
             assert_eq!(a.basis, b.basis);
             for (x, y) in a.evals.iter().zip(&b.evals) {
@@ -580,10 +585,10 @@ mod tests {
         let lifting = Expr::new(Complex::ONE, vec![Elem::Create(a)]);
         for table in [true, false] {
             assert!(matches!(
-                lowest(&one_way, &space, &blocks, plan, table),
+                lowest_with_table(&one_way, &space, &blocks, plan, table),
                 Err(Error::HermiticityViolation { .. })
             ));
-            let spectrum = lowest(&h, &space, &blocks, plan, table).expect("spectrum");
+            let spectrum = lowest_with_table(&h, &space, &blocks, plan, table).expect("spectrum");
             assert!(matches!(
                 spectrum.expectation_with_table(&level, &lifting, table),
                 Err(Error::InvalidInput(_))
@@ -765,7 +770,7 @@ mod tests {
         let point_group: Vec<BlockBasis> = group
             .irreps()
             .iter()
-            .flat_map(|irrep| group.project(irrep).expect("subspaces"))
+            .flat_map(|irrep| group.projection(irrep).expect("subspaces"))
             .filter(|projection| !projection.is_empty())
             .map(BlockBasis::Projected)
             .collect();
@@ -858,7 +863,7 @@ mod tests {
                     eigensolver: &opts,
                     shard: Shard::new(index, count),
                 }
-                .lowest(&h, &space, &blocks)
+                .search_lowest(&h, &space, &blocks)
                 .expect("part");
                 let held = held_of(blocks.len(), index, count);
                 let what = format!("the shard {index} of {count}");
@@ -900,7 +905,7 @@ mod tests {
     /// thermal enumeration is refused; a block without a state is
     /// refused by both, whichever block the shard holds.
     #[test]
-    fn a_shard_without_a_block_or_a_state() {
+    fn empty_shards_and_empty_blocks_are_refused() {
         let (space, h, blocks) = sharded_chain();
         let opts = EigensolverOpts::default();
         let refused = |found: Result<ThermalSpectrum, Error>, what: &str| match found {
@@ -914,10 +919,12 @@ mod tests {
             eigensolver: &opts,
             shard: Shard::new(1, 2),
         };
-        let none = shard.lowest(&h, &space, &blocks[..1]).expect("lowest");
+        let none = shard
+            .search_lowest(&h, &space, &blocks[..1])
+            .expect("lowest");
         assert!(none.blocks.is_empty());
         refused(
-            shard.thermal(&h, &space, &blocks[..1], 5.0, 1e-6, 6),
+            shard.search_thermal(&h, &space, &blocks[..1], 5.0, 1e-6, 6),
             "no block",
         );
         // a block without a state: refused whichever block the shard holds
@@ -929,13 +936,15 @@ mod tests {
                 eigensolver: &opts,
                 shard: Shard::new(index, 2),
             };
-            let err = shard.lowest(&h, &space, &listed).expect_err("lowest");
+            let err = shard
+                .search_lowest(&h, &space, &listed)
+                .expect_err("lowest");
             assert!(
                 matches!(err, Error::InvalidInput(ref message) if message == "diagonalize_lowest: the block 0 holds no state"),
                 "{err:?}"
             );
             let err = shard
-                .thermal(&h, &space, &listed, 5.0, 1e-6, 6)
+                .search_thermal(&h, &space, &listed, 5.0, 1e-6, 6)
                 .expect_err("thermal");
             assert!(
                 matches!(err, Error::InvalidInput(ref message) if message == "diagonalize_thermal: the block 0 holds no state"),
@@ -994,7 +1003,7 @@ mod tests {
                 eigensolver: &opts,
                 shard: Shard::new(index, 2),
             }
-            .lowest(h, space, &blocks)
+            .search_lowest(h, space, &blocks)
             .expect("part");
             let held = held_of(blocks.len(), index, 2);
             assert_eq!(part.blocks.len(), held.len());
@@ -1017,13 +1026,13 @@ mod tests {
                 .map(|(x, y)| (*x - *y).abs())
                 .fold(0.0f64, f64::max)
         };
-        let first = generic(1, 2, 16, 0);
-        assert!(apart(&first, &generic(1, 2, 16, 0)) == 0.0);
+        let first = generic_start(1, 2, 16, 0);
+        assert!(apart(&first, &generic_start(1, 2, 16, 0)) == 0.0);
         for fallback in 1..FALLBACKS {
-            assert!(apart(&first, &generic(1, 2, 16, fallback)) > 1e-3);
+            assert!(apart(&first, &generic_start(1, 2, 16, fallback)) > 1e-3);
         }
         // the block and the states kept still tell the draws apart
-        assert!(apart(&first, &generic(0, 2, 16, 0)) > 1e-3);
-        assert!(apart(&first, &generic(1, 3, 16, 0)) > 1e-3);
+        assert!(apart(&first, &generic_start(0, 2, 16, 0)) > 1e-3);
+        assert!(apart(&first, &generic_start(1, 3, 16, 0)) > 1e-3);
     }
 }

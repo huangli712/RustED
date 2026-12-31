@@ -85,7 +85,7 @@ pub fn bethe_dmft(
             "bethe_dmft: the loop updates the Weiss field on the Matsubara axis only, the imaginary-time Weiss field would never follow".to_owned(),
         ));
     }
-    input.check()?;
+    input.check_needs_matrix_star()?;
     let n = input.delta_iw.len();
     let order = input.modes.len();
     let fixed = matches!(input.bath, BathMethod::Star(_) | BathMethod::MatrixStar(_));
@@ -292,7 +292,7 @@ mod tests {
 
     /// Whether two lists of matrices are those of one another, entry by
     /// entry and real and imaginary part apart, within `tolerance`.
-    fn agrees(found: &[DenseMat], expected: &[DenseMat], tolerance: f64) -> bool {
+    fn lists_close(found: &[DenseMat], expected: &[DenseMat], tolerance: f64) -> bool {
         let flat = |matrices: &[DenseMat], imag: bool| -> Vec<f64> {
             matrices
                 .iter()
@@ -328,12 +328,12 @@ mod tests {
             .expect("non-interacting impurity");
         let zero = [DenseMat::zeros(2)];
         assert!(
-            agrees(&solved.sigma_omega, &zero, 1e-12),
+            lists_close(&solved.sigma_omega, &zero, 1e-12),
             "{:?}",
             solved.sigma_omega
         );
         assert!(
-            agrees(&solved.sigma_iw, &zero, 1e-12),
+            lists_close(&solved.sigma_iw, &zero, 1e-12),
             "{:?}",
             solved.sigma_iw
         );
@@ -351,7 +351,7 @@ mod tests {
         let mixed = target[0]
             .scaled(Complex::from(0.75))
             .add(&solved.g_iw[0].scaled(Complex::from(0.25)));
-        assert!(agrees(&history.steps[1].input_delta, &[mixed], 1e-14));
+        assert!(lists_close(&history.steps[1].input_delta, &[mixed], 1e-14));
     }
 
     fn refuse_altered_answer(alter: fn(&mut ImpurityOutput)) {
@@ -711,7 +711,7 @@ mod tests {
                 matrix
             })
             .collect();
-        assert!(agrees(&last.g, &exact, 1e-10));
+        assert!(lists_close(&last.g, &exact, 1e-10));
         let weiss: Vec<DenseMat> = exact
             .iter()
             .map(|matrix| {
@@ -720,9 +720,9 @@ mod tests {
                 out
             })
             .collect();
-        assert!(agrees(&last.candidate_delta, &weiss, 1e-10));
+        assert!(lists_close(&last.candidate_delta, &weiss, 1e-10));
         // the self-energy vanishes without interaction
-        assert!(agrees(&last.sigma, &delta, 1e-10));
+        assert!(lists_close(&last.sigma, &delta, 1e-10));
         // the iteration spirals in: its last step contracts
         let steps = &history.steps;
         assert!(steps[steps.len() - 2].residual > last.residual);
@@ -830,7 +830,11 @@ mod tests {
                 linear.steps[plain - 1].clone(),
                 broyden.steps[mixed - 1].clone(),
             );
-            assert!(agrees(&mixed.candidate_delta, &plain.candidate_delta, 1e-9));
+            assert!(lists_close(
+                &mixed.candidate_delta,
+                &plain.candidate_delta,
+                1e-9
+            ));
         }
     }
 }

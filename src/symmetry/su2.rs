@@ -291,7 +291,7 @@ impl Su2 {
                     members: local
                         .codes
                         .iter()
-                        .map(|&code| vec![(object.with(0, code), Complex::ONE)])
+                        .map(|&code| vec![(object.with_local_state(0, code), Complex::ONE)])
                         .collect(),
                 })
                 .collect();
@@ -780,7 +780,7 @@ mod tests {
         (0..projection.len())
             .map(|row| {
                 (
-                    projection.from().state(row),
+                    projection.sector().state(row),
                     projection.transform().get(row, c),
                 )
             })
@@ -789,12 +789,12 @@ mod tests {
     }
 
     /// Whether the value is the `expected` one.
-    fn close(actual: Complex, expected: f64) -> bool {
+    fn values_close(actual: Complex, expected: f64) -> bool {
         is_close_complex(actual, Complex::from(expected), 1e-13, 0.0)
     }
 
     /// Every transform is square and unitary.
-    fn unitary(coupled: &Su2) {
+    fn assert_unitary(coupled: &Su2) {
         for k in 0..coupled.len() {
             let projection = coupled.projection(k);
             assert_eq!(projection.len(), coupled.members(k).len());
@@ -804,7 +804,7 @@ mod tests {
                 .matmul(projection.transform());
             for row in 0..product.nrows() {
                 for col in 0..product.ncols() {
-                    assert!(close(product.get(row, col), f64::from(row == col)));
+                    assert!(values_close(product.get(row, col), f64::from(row == col)));
                 }
             }
         }
@@ -922,16 +922,25 @@ mod tests {
         );
         // `|up_0 down_1> = 0b1001` and `|down_0 up_1> = 0b0110`
         let projection = coupled.projection(2);
-        let row = |state: State| projection.from().position(state).expect("row");
+        let row = |state: State| projection.sector().position(state).expect("row");
         let (up_down, down_up) = (row(0b1001), row(0b0110));
-        assert!(close(projection.transform().get(up_down, 2), FRAC_1_SQRT_2));
-        assert!(close(projection.transform().get(down_up, 2), FRAC_1_SQRT_2));
-        assert!(close(
+        assert!(values_close(
+            projection.transform().get(up_down, 2),
+            FRAC_1_SQRT_2
+        ));
+        assert!(values_close(
+            projection.transform().get(down_up, 2),
+            FRAC_1_SQRT_2
+        ));
+        assert!(values_close(
             projection.transform().get(up_down, 3),
             -FRAC_1_SQRT_2
         ));
-        assert!(close(projection.transform().get(down_up, 3), FRAC_1_SQRT_2));
-        unitary(&coupled);
+        assert!(values_close(
+            projection.transform().get(down_up, 3),
+            FRAC_1_SQRT_2
+        ));
+        assert_unitary(&coupled);
         spin_gates(&space, &pairs, &coupled);
     }
 
@@ -966,49 +975,52 @@ mod tests {
         // `|up up down> = 0b100101`, `|up down up> = 0b011001` and
         // `|down up up> = 0b010110`
         let projection = coupled.projection(4);
-        let row = |state: State| projection.from().position(state).expect("row");
+        let row = |state: State| projection.sector().position(state).expect("row");
         let (up_up_down, up_down_up, down_up_up) = (row(0b100101), row(0b011001), row(0b010110));
         let one_root_three = 1.0 / 3.0f64.sqrt();
         let one_root_six = 1.0 / 6.0f64.sqrt();
         for row in [up_up_down, up_down_up, down_up_up] {
-            assert!(close(
+            assert!(values_close(
                 projection.transform().get(row, quartet),
                 one_root_three
             ));
         }
         // `|1/2, 1/2>_{S_12 = 1} = (|up down up> + |down up up>
         // - 2 |up up down>) / sqrt 6`
-        assert!(close(
+        assert!(values_close(
             projection.transform().get(up_up_down, to_one),
             -2.0 * one_root_six
         ));
-        assert!(close(
+        assert!(values_close(
             projection.transform().get(up_down_up, to_one),
             one_root_six
         ));
-        assert!(close(
+        assert!(values_close(
             projection.transform().get(down_up_up, to_one),
             one_root_six
         ));
         // `|1/2, 1/2>_{S_12 = 0} = singlet_12 |up>`: the singlet is
         // antisymmetric
-        assert!(close(projection.transform().get(up_up_down, to_zero), 0.0));
-        assert!(close(
+        assert!(values_close(
+            projection.transform().get(up_up_down, to_zero),
+            0.0
+        ));
+        assert!(values_close(
             projection.transform().get(up_down_up, to_zero),
             -FRAC_1_SQRT_2
         ));
-        assert!(close(
+        assert!(values_close(
             projection.transform().get(down_up_up, to_zero),
             FRAC_1_SQRT_2
         ));
-        unitary(&coupled);
+        assert_unitary(&coupled);
         spin_gates(&space, &pairs, &coupled);
     }
 
     /// A fermion pair and a spin-1 site: a quartet of spin 3/2, two
     /// triplets and a doublet.
     #[test]
-    fn a_fermion_pair_and_a_spin_one_site() {
+    fn a_pair_and_a_spin_one_form_four_multiplets() {
         let space = Space::new(vec![
             Factor::Fermion {
                 site: 0,
@@ -1046,7 +1058,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(3, vec![1]), (1, vec![1])]
         );
-        unitary(&coupled);
+        assert_unitary(&coupled);
         spin_gates(&space, &pairs, &coupled);
     }
 
@@ -1117,7 +1129,7 @@ mod tests {
     /// 42 singlets, 48 doublets, 27 triplets, 8 quartets and one
     /// quintet, and the gates on every state.
     #[test]
-    fn hubbard_chain_by_total_spin() {
+    fn the_hubbard_chain_multiplets_are_counted() {
         let chain = hubbard_chain(4, 1.0, 4.0, 2.0).expect("chain");
         let pairs = pairs_of_chain(&chain, 4);
         let sectors = sectors_of_sz(&chain.space);
@@ -1132,14 +1144,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![42, 48, 27, 8, 1]
         );
-        unitary(&coupled);
+        assert_unitary(&coupled);
         spin_gates(&chain.space, &pairs, &coupled);
     }
 
     /// The half-filled 6-site chain: 175 singlets, 189 triplets, 35
     /// quintets and one septet among the 924 states.
     #[test]
-    fn half_filled_six_site_chain_by_total_spin() {
+    fn the_half_filled_chain_multiplets_are_counted() {
         let chain = hubbard_chain(6, 1.0, 4.0, 2.0).expect("chain");
         let pairs = pairs_of_chain(&chain, 6);
         let sectors: Vec<Sector> = (0..=6)
@@ -1161,7 +1173,7 @@ mod tests {
                 .sum::<usize>(),
             924
         );
-        unitary(&coupled);
+        assert_unitary(&coupled);
     }
 
     /// With all the spin-up modes before all the spin-down modes the
@@ -1176,23 +1188,26 @@ mod tests {
         // bits `up_0, up_1, down_0, down_1`: `|up_0 down_1> = 0b1001`
         // and `|down_0 up_1> = 0b0110`
         let projection = coupled.projection(2);
-        let row = |state: State| projection.from().position(state).expect("row");
+        let row = |state: State| projection.sector().position(state).expect("row");
         let (up_down, down_up) = (row(0b1001), row(0b0110));
         // the triplet is antisymmetric, the singlet symmetric
-        assert!(close(projection.transform().get(up_down, 2), FRAC_1_SQRT_2));
-        assert!(close(
+        assert!(values_close(
+            projection.transform().get(up_down, 2),
+            FRAC_1_SQRT_2
+        ));
+        assert!(values_close(
             projection.transform().get(down_up, 2),
             -FRAC_1_SQRT_2
         ));
-        assert!(close(
+        assert!(values_close(
             projection.transform().get(up_down, 3),
             -FRAC_1_SQRT_2
         ));
-        assert!(close(
+        assert!(values_close(
             projection.transform().get(down_up, 3),
             -FRAC_1_SQRT_2
         ));
-        unitary(&coupled);
+        assert_unitary(&coupled);
         spin_gates(&space, &pairs, &coupled);
     }
 
@@ -1251,7 +1266,7 @@ mod tests {
                     (2, 2) => -1.5,
                     _ => 0.0,
                 };
-                assert!(close(matrix.get(row, col), expected));
+                assert!(values_close(matrix.get(row, col), expected));
             }
         }
     }
@@ -1382,7 +1397,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![14, 14, 6, 1]
         );
-        unitary(&coupled);
+        assert_unitary(&coupled);
         spin_gates(&space, &pairs, &coupled);
     }
 
@@ -1542,7 +1557,7 @@ mod tests {
                     }
                 }
             }
-            unitary(&by_tree);
+            assert_unitary(&by_tree);
             spin_gates(&space, &pairs, &by_tree);
         }
     }
@@ -1631,7 +1646,7 @@ mod tests {
             found.sort();
             assert_eq!(found, expected, "the sector {k}");
         }
-        unitary(&by_tree);
+        assert_unitary(&by_tree);
         spin_gates(&space, &pairs, &by_tree);
     }
 
@@ -1668,7 +1683,7 @@ mod tests {
                 assert_eq!(member.tree[2], member.s2);
             }
         }
-        unitary(&balanced);
+        assert_unitary(&balanced);
         spin_gates(&space, &pairs, &balanced);
     }
 
@@ -1741,7 +1756,7 @@ mod tests {
         let lone =
             Su2::with_tree(&space, from_ref(&all), &objects[..1], &[]).expect("one object alone");
         assert_eq!(lone.members(0).len(), 256);
-        unitary(&lone);
+        assert_unitary(&lone);
         assert!(refused(&[], vec![]));
         // the children of a fusion in the other order: legal
         assert!(Su2::with_tree(&space, &sectors, &objects, &[(0, 1), (2, 3), (5, 4)]).is_ok());

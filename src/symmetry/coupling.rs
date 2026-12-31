@@ -97,7 +97,7 @@ impl Object {
     }
 
     /// The local state of the object in the `state`.
-    fn get(&self, state: State) -> u8 {
+    fn local_state(&self, state: State) -> u8 {
         match *self {
             Object::Pair { up, down } => (((state >> up) & 1) | (((state >> down) & 1) << 1)) as u8,
             Object::Spin { bit, mask, .. } => ((state >> bit) & mask) as u8,
@@ -105,7 +105,7 @@ impl Object {
     }
 
     /// The `state` with the local state of the object set to `code`.
-    pub(super) fn with(&self, state: State, code: u8) -> State {
+    pub(super) fn with_local_state(&self, state: State, code: u8) -> State {
         match *self {
             Object::Pair { up, down } => {
                 state | (State::from(code & 1) << up) | (State::from(code >> 1) << down)
@@ -118,11 +118,11 @@ impl Object {
     /// amplitude, `None` when the local state is the lowest.
     fn lower(&self, state: State) -> Option<(State, f64)> {
         match *self {
-            Object::Pair { up, down } if self.get(state) == 1 => {
+            Object::Pair { up, down } if self.local_state(state) == 1 => {
                 Some((state ^ (1 << up) ^ (1 << down), 1.0))
             }
             Object::Spin { bit, s2, .. } => {
-                let value = usize::from(self.get(state));
+                let value = usize::from(self.local_state(state));
                 (value > 0).then(|| {
                     (
                         state - (1 << bit),
@@ -148,7 +148,9 @@ impl Object {
             Object::Pair { up, down } => {
                 ((state >> up) & 1) as isize - ((state >> down) & 1) as isize
             }
-            Object::Spin { s2, .. } => 2 * usize::from(self.get(state)) as isize - s2 as isize,
+            Object::Spin { s2, .. } => {
+                2 * usize::from(self.local_state(state)) as isize - s2 as isize
+            }
         }
     }
 }
@@ -424,7 +426,7 @@ fn couple_pair(
         // `|S_k, S - j> |j, j>`
         let current: Vec<(State, Complex)> = a.members[(a.s2 + b.j2 - s2) / 2]
             .iter()
-            .map(|&(state, amplitude)| (object.with(state, b.codes[0]), amplitude))
+            .map(|&(state, amplitude)| (object.with_local_state(state, b.codes[0]), amplitude))
             .collect();
         built.push(lowered(
             objects,

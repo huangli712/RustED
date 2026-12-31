@@ -360,7 +360,7 @@ mod tests {
     }
 
     /// Whether the columns of the projection are orthonormal.
-    fn unitary(projection: &Projection, tolerance: f64) {
+    fn assert_unitary(projection: &Projection, tolerance: f64) {
         let product = projection
             .transform()
             .adjoint()
@@ -389,7 +389,7 @@ mod tests {
         }
         // `k = pi/2`: the spin-up particles at the sites 0, 1, 2, 3
         let projection = translation.dense_projection(1).expect("projection");
-        let at = |state: State| projection.from().position(state).expect("row");
+        let at = |state: State| projection.sector().position(state).expect("row");
         for (state, expected) in [
             (0b0001, Complex::new(0.5, 0.0)),
             (0b0100, Complex::new(0.0, -0.5)),
@@ -402,7 +402,7 @@ mod tests {
                 "{value:?} vs {expected:?}"
             );
         }
-        unitary(&projection, 1e-14);
+        assert_unitary(&projection, 1e-14);
     }
 
     /// The orbits by their period and stabilizer sign: the two
@@ -411,7 +411,7 @@ mod tests {
     /// alternating state `|up down up down>` comes back with a plus
     /// and lies at `k = 0` and `pi` only.
     #[test]
-    fn orbits_by_period_and_stabilizer_sign() {
+    fn the_orbit_momenta_follow_period_and_sign() {
         let model = ring(4, 1.0, 4.0, 2.0);
         // two spin-up particles: six states in two orbits
         let sector =
@@ -435,7 +435,7 @@ mod tests {
         );
         for momentum in 0..4 {
             let projection = translation.dense_projection(momentum).expect("projection");
-            let row = projection.from().position(0b01_0001).expect("row");
+            let row = projection.sector().position(0b01_0001).expect("row");
             let weight: f64 = (0..projection.len())
                 .map(|col| projection.transform().get(row, col).abs_sqr())
                 .sum();
@@ -445,12 +445,12 @@ mod tests {
         // `k = pi/2`: `|up_0 up_2>` with `1/sqrt 2`, its image
         // `|up_1 up_3>` with `-i/sqrt 2`
         let projection = translation.dense_projection(1).expect("projection");
-        let at = |state: State| projection.from().position(state).expect("row");
+        let at = |state: State| projection.sector().position(state).expect("row");
         let value = projection.transform().get(at(0b01_0001), 1);
         assert!((value - Complex::from(FRAC_1_SQRT_2)).abs() < 1e-15);
         let value = projection.transform().get(at(0b0100_0100), 1);
         assert!((value - Complex::new(0.0, -FRAC_1_SQRT_2)).abs() < 1e-15);
-        unitary(&projection, 1e-14);
+        assert_unitary(&projection, 1e-14);
         // the alternating state `|down_0 up_1 down_2 up_3>`
         let sector =
             Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
@@ -463,7 +463,7 @@ mod tests {
         assert_eq!(translation.stabilizer(orbit), 1.0);
         for momentum in 0..4 {
             let projection = translation.dense_projection(momentum).expect("projection");
-            let row = projection.from().position(0b0110_0110).expect("row");
+            let row = projection.sector().position(0b0110_0110).expect("row");
             let weight: f64 = (0..projection.len())
                 .map(|col| projection.transform().get(row, col).abs_sqr())
                 .sum();
@@ -476,7 +476,7 @@ mod tests {
     /// momentum blocks is the spectrum of the unreduced block of 400
     /// states, and the spectra at `k` and `-k` coincide.
     #[test]
-    fn momentum_blocks_of_the_half_filled_six_site_ring() {
+    fn the_momentum_blocks_carry_the_whole_spectrum() {
         let model = ring(6, 1.0, 4.0, 2.0);
         let sector =
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
@@ -495,7 +495,7 @@ mod tests {
             let BlockBasis::Projected(projection) = block else {
                 unreachable!("the blocks are projected");
             };
-            unitary(projection, 1e-13);
+            assert_unitary(projection, 1e-13);
         }
         let whole = spectrum(&model, &[BlockBasis::Fock(sector.clone())]);
         let union = spectrum(&model, &blocks);
@@ -556,7 +556,7 @@ mod tests {
             let BlockBasis::Projected(projection) = block else {
                 unreachable!("the blocks are projected");
             };
-            unitary(projection, 1e-12);
+            assert_unitary(projection, 1e-12);
             let hamiltonian = model
                 .hamiltonian
                 .assemble_projected(&model.space, block, block, 0.0)
@@ -737,7 +737,7 @@ mod tests {
             assert_eq!(*transform, *cloned.transform());
             let dense_form = expected(&translation, momentum);
             assert_eq!(*transform, dense_form);
-            unitary(&projection, 1e-13);
+            assert_unitary(&projection, 1e-13);
             // the states held are those of the orbits of the momentum
             let mut states: Vec<State> = sector
                 .states()

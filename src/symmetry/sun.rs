@@ -182,7 +182,7 @@ impl SuN {
     pub fn casimir(&self, block: usize, lambda: &[usize]) -> Result<f64, Error> {
         let projection = self.projection(block, lambda)?;
         let transform = projection.transform();
-        let sector = projection.from();
+        let sector = projection.sector();
         let (n, d) = (self.modes.len(), sector.len());
         ensure(dense_bytes(d, d, n * n + 4), DENSE_BUDGET)?;
         let mut total = 0.0_f64;
@@ -205,8 +205,8 @@ impl SuN {
                     found
                 } else {
                     // `E_ab E_ba` on the members
-                    let lowered = self.dense(block, b, a)?.matmul(transform);
-                    self.dense(block, a, b)?.matmul(&lowered)
+                    let lowered = self.dense_generator(block, b, a)?.matmul(transform);
+                    self.dense_generator(block, a, b)?.matmul(&lowered)
                 };
                 for column in 0..moved.ncols() {
                     let trace: Complex = (0..d)
@@ -225,7 +225,7 @@ impl SuN {
     /// # Errors
     ///
     /// Returns the errors of `Expr::transitions`.
-    fn dense(&self, block: usize, a: usize, b: usize) -> Result<DenseMat, Error> {
+    fn dense_generator(&self, block: usize, a: usize, b: usize) -> Result<DenseMat, Error> {
         let sector = &self.blocks[block].from;
         generator(&self.modes, a, b)
             .transitions(&self.space, sector, sector, 0.0)
@@ -321,7 +321,7 @@ mod tests {
 
     /// The dense generator `E_ab` on the sector `block`.
     fn generator_on(sun: &SuN, block: usize, a: usize, b: usize) -> DenseMat {
-        sun.dense(block, a, b).expect("the generator")
+        sun.dense_generator(block, a, b).expect("the generator")
     }
 
     /// The closed form of the Casimir of the highest weight `lambda`:

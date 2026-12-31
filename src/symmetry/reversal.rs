@@ -369,7 +369,7 @@ mod tests {
     /// lists of pairs and of spins that do not name the modes and the
     /// spins once.
     #[test]
-    fn the_square_of_the_time_reversal() {
+    fn the_reversal_square_is_minus_one_on_odd_sectors() {
         let model = flux_ring(4, 0.0);
         for (charges, states, square) in [
             (vec![Charge::NFermion(1)], 8, -1.0),

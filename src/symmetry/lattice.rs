@@ -797,7 +797,7 @@ mod tests {
             assert!(matches!(projection.kind, ProjectionRepr::Empty));
             assert!(projection.is_empty());
             assert_eq!(projection.len(), translation.dimension(kx, ky));
-            assert_eq!(projection.from(), &sector);
+            assert_eq!(projection.sector(), &sector);
             assert!(projection.held_states().is_empty());
             let err = translation
                 .dense_projection(kx, ky)

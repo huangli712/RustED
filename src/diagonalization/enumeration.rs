@@ -1100,7 +1100,7 @@ mod tests {
             eigensolver: &EigensolverOpts::default(),
             shard: Shard::new(1, 2),
         }
-        .thermal(&h, &space, &blocks, 5.0, 1e-8, 6)
+        .search_thermal(&h, &space, &blocks, 5.0, 1e-8, 6)
         .expect("the shard");
         assert_eq!(part.blocks.len(), held.len());
         for (one, other) in part.blocks.iter().zip(&whole.blocks) {
@@ -1152,7 +1152,7 @@ mod tests {
                     eigensolver: &opts,
                     shard: Shard::new(index, count),
                 }
-                .thermal(&h, &space, &blocks, 5.0, 1e-8, 6);
+                .search_thermal(&h, &space, &blocks, 5.0, 1e-8, 6);
                 if held.is_empty() {
                     match found {
                         Err(Error::InvalidInput(message)) => {

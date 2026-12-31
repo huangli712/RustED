@@ -647,7 +647,7 @@ mod tests {
     /// The blocks equal the dense ones with all the spin-up modes
     /// before all the spin-down modes, and with a spin-1 site coupled.
     #[test]
-    fn blocks_with_apart_modes_and_a_spin_site() {
+    fn apart_modes_and_a_spin_site_give_the_dense_blocks() {
         let apart = Space::new(vec![
             Factor::Fermion {
                 site: 0,

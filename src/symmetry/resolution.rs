@@ -82,7 +82,7 @@ fn carried(basis: &Projection, vectors: &DenseMat, a: Range<usize>) -> Result<Bl
     }
     let transform = basis.materialize()?.matmul(&pick);
     Ok(BlockBasis::Projected(Projection::new(
-        basis.from().clone(),
+        basis.sector().clone(),
         transform,
     )?))
 }
@@ -123,7 +123,7 @@ fn selected(basis: &Projection, chosen: &[usize]) -> Result<BlockBasis, Error> {
     }
     let transform = basis.materialize()?.matmul(&pick);
     Ok(BlockBasis::Projected(Projection::new(
-        basis.from().clone(),
+        basis.sector().clone(),
         transform,
     )?))
 }

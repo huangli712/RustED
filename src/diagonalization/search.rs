@@ -17,7 +17,7 @@ use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
 
 use crate::diagonalization::enumeration::enumerate;
-use crate::diagonalization::lowest::{generic, lowest};
+use crate::diagonalization::lowest::{generic_start, lowest_with_table};
 
 /// Search a specific shard of blocks. Single-block solvers and callers
 /// requiring the complete thermal trace take `EigensolverOpts` instead.
@@ -80,13 +80,13 @@ impl<'a> BlockSearchOpts<'a> {
     ///
     /// # Errors
     /// Returns the errors of `diagonalize_lowest`.
-    pub fn lowest(
+    pub fn search_lowest(
         self,
         h: &Expr,
         space: &Space,
         blocks: &[BlockBasis],
     ) -> Result<PartialSpectrum, Error> {
-        lowest(h, space, blocks, (self.eigensolver, self.shard), true)
+        lowest_with_table(h, space, blocks, (self.eigensolver, self.shard), true)
     }
 
     /// Enumerate the blocks of the shard alone, using their original
@@ -95,7 +95,7 @@ impl<'a> BlockSearchOpts<'a> {
     ///
     /// # Errors
     /// Returns the errors of `diagonalize_thermal`, including an empty shard.
-    pub fn thermal(
+    pub fn search_thermal(
         self,
         h: &Expr,
         space: &Space,
@@ -116,7 +116,7 @@ impl<'a> BlockSearchOpts<'a> {
             &rule,
             (self.eigensolver, self.shard),
             true,
-            &mut generic,
+            &mut generic_start,
         )
     }
 }
@@ -145,7 +145,7 @@ pub fn diagonalize_lowest(
     blocks: &[BlockBasis],
     opts: &EigensolverOpts,
 ) -> Result<PartialSpectrum, Error> {
-    BlockSearchOpts::whole(opts).lowest(h, space, blocks)
+    BlockSearchOpts::whole(opts).search_lowest(h, space, blocks)
 }
 
 /// The thermally relevant eigenpairs of the Hermitian `h` at `beta`.
@@ -201,5 +201,5 @@ pub fn diagonalize_thermal(
     max_states: usize,
     opts: &EigensolverOpts,
 ) -> Result<ThermalSpectrum, Error> {
-    BlockSearchOpts::whole(opts).thermal(h, space, blocks, beta, cutoff, max_states)
+    BlockSearchOpts::whole(opts).search_thermal(h, space, blocks, beta, cutoff, max_states)
 }

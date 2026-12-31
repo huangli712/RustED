@@ -141,7 +141,7 @@ impl DihedralGroup {
     /// # Errors
     /// Returns the errors of `Self::project`.
     pub fn dimension(&self, irrep: &DihedralIrrep) -> Result<usize, Error> {
-        Ok(self.project(irrep)?.iter().map(Projection::len).sum())
+        Ok(self.projection(irrep)?.iter().map(Projection::len).sum())
     }
 
     /// The invariant subspaces of the `irrep` as projections: one for
@@ -152,7 +152,7 @@ impl DihedralGroup {
     /// Returns `Error::InvalidInput` when the irrep is not an
     /// irreducible representation of the group, and the errors of
     /// `Translation::dense_projection`, `eigh` and `Projection::new`.
-    pub fn project(&self, irrep: &DihedralIrrep) -> Result<Vec<Projection>, Error> {
+    pub fn projection(&self, irrep: &DihedralIrrep) -> Result<Vec<Projection>, Error> {
         let n = self.order();
         let valid = match *irrep {
             DihedralIrrep::One { momentum, .. } => momentum == 0 || 2 * momentum == n,
@@ -160,7 +160,7 @@ impl DihedralGroup {
         };
         if !valid {
             return Err(Error::InvalidInput(format!(
-                "DihedralGroup::project: {irrep:?} is not an irreducible representation of D_{n}"
+                "DihedralGroup::projection: {irrep:?} is not an irreducible representation of D_{n}"
             )));
         }
         Ok(self
@@ -299,7 +299,7 @@ mod tests {
     fn stacked(projections: &[Projection]) -> DenseMat {
         let rows = projections
             .first()
-            .map_or(0, |projection| projection.from().len());
+            .map_or(0, |projection| projection.sector().len());
         let columns: usize = projections.iter().map(Projection::len).sum();
         let mut whole = DenseMat::zeros_shape(rows, columns);
         let mut start = 0;
@@ -315,7 +315,7 @@ mod tests {
     }
 
     /// Whether the columns of the projections are orthonormal.
-    fn unitary(projections: &[Projection], tolerance: f64) {
+    fn assert_unitary(projections: &[Projection], tolerance: f64) {
         let whole = stacked(projections);
         let product = whole.adjoint().matmul(&whole);
         for row in 0..product.nrows() {
@@ -505,14 +505,15 @@ mod tests {
             .collect();
         assert_eq!(dimensions, vec![2, 0, 2, 0, 4]);
         // the reflection is `+1` on the Bloch states of the momenta 0 and pi
-        assert!(group.project(&irreps[1]).expect("A2").is_empty());
+        assert!(group.projection(&irreps[1]).expect("A2").is_empty());
         // the partner functions of `E`: `x = (|k> + R|k>) / sqrt 2` is
         // the cosine state, `y = (|k> - R|k>) / sqrt 2` the sine one
-        let partners = group.project(&irreps[4]).expect("E");
+        let partners = group.projection(&irreps[4]).expect("E");
         assert_eq!(partners.len(), 2);
         let (x, y) = (&partners[0], &partners[1]);
-        let at =
-            |projection: &Projection, state: State| projection.from().position(state).expect("row");
+        let at = |projection: &Projection, state: State| {
+            projection.sector().position(state).expect("row")
+        };
         for (state, expected) in [(0b0001, FRAC_1_SQRT_2), (0b01_0000, -FRAC_1_SQRT_2)] {
             let value = x.transform().get(at(x, state), 0);
             assert!((value - Complex::from(expected)).abs() < 1e-15, "{value:?}");
@@ -524,7 +525,7 @@ mod tests {
                 "{value:?}"
             );
         }
-        unitary(&partners, 1e-14);
+        assert_unitary(&partners, 1e-14);
         // the rotation by `pi / 2` turns `x` into `i y` and `y` into `i x`
         let rotation = Translation::new(&model.space, &sector, &rotation_of(4)).expect("rotation");
         for (source, target, phase) in [
@@ -584,7 +585,7 @@ mod tests {
     /// partner functions of a two-dimensional representation have the
     /// same spectrum.
     #[test]
-    fn point_group_blocks_of_the_half_filled_six_site_ring() {
+    fn the_point_group_blocks_carry_the_whole_spectrum() {
         let model = hubbard_ring(6, 1.0, 4.0, 2.0);
         let sector =
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
@@ -594,7 +595,7 @@ mod tests {
         let mut projections: Vec<Projection> = Vec::new();
         let mut partners: Vec<(usize, usize)> = Vec::new();
         for irrep in group.irreps() {
-            let subspaces = group.project(&irrep).expect("subspaces");
+            let subspaces = group.projection(&irrep).expect("subspaces");
             if let DihedralIrrep::Two { .. } = irrep {
                 assert_eq!(subspaces.len(), 2);
                 let start = projections.len();
@@ -608,7 +609,7 @@ mod tests {
             projections.iter().map(Projection::len).collect::<Vec<_>>(),
             vec![38, 30, 38, 30, 66, 66, 66, 66]
         );
-        unitary(&projections, 1e-13);
+        assert_unitary(&projections, 1e-13);
         let blocks: Vec<BlockBasis> = projections
             .iter()
             .cloned()
@@ -705,7 +706,7 @@ mod tests {
     /// state. The four one-dimensional sectors of a momentum add up
     /// with its two-dimensional one to the dimension of the momentum.
     #[test]
-    fn ground_state_sector_of_the_half_filled_square_lattice() {
+    fn the_ground_state_sector_dimension_is_1297076() {
         let l = 4;
         let particles = 8;
         // the sector has C(16, 8)^2 states, the trace of the identity
@@ -772,7 +773,7 @@ mod tests {
             },
         ] {
             assert!(
-                matches!(group.project(&irrep), Err(Error::InvalidInput(_))),
+                matches!(group.projection(&irrep), Err(Error::InvalidInput(_))),
                 "{irrep:?}"
             );
             assert!(group.dimension(&irrep).is_err());
@@ -783,7 +784,7 @@ mod tests {
         let group = DihedralGroup::new(&five.space, &sector, &rotation_of(5), &reflection_of(5))
             .expect("point group");
         assert!(matches!(
-            group.project(&DihedralIrrep::One {
+            group.projection(&DihedralIrrep::One {
                 momentum: 2,
                 sign: 1
             }),

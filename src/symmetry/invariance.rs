@@ -102,7 +102,7 @@ mod tests {
     /// rotation nor the reflection, and the blocks of the point group no
     /// longer carry its spectrum.
     #[test]
-    fn the_executor_and_the_invariance_check() {
+    fn the_invariance_check_tells_a_symmetry_breaker() {
         let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let symmetries = ring_symmetries(&model, 4);
         let err = build_blocks(

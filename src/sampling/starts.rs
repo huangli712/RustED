@@ -13,7 +13,7 @@ use fir::rng::{Lcg, Rng, Xorshift64};
 use fir::linalg::{random_unit_vector, slice_normalize};
 use fir::rng::mix_seed;
 
-use crate::vector::project;
+use crate::vector::project_out;
 
 /// The start vectors of the finite-temperature Lanczos method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +119,7 @@ pub(crate) fn gaussian_start(
     // zero: a state of zero is one the generator would keep
     let mut rng = Xorshift64::new(mix_seed(seed, b, r) | 1);
     let mut v = gaussian_unit(dim, &mut rng);
-    project(&mut v, low);
+    project_out(&mut v, low);
     slice_normalize(&mut v);
     v
 }

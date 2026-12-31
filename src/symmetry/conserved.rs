@@ -19,7 +19,7 @@ use crate::operators::{Elem, Expr};
 /// returned.
 ///
 /// # Errors
-/// Returns the errors of `Sector::new` and `Sector::fermion_parity`.
+/// Returns the errors of `Sector::new` and `Sector::from_fermion_parity`.
 pub(crate) fn conserved_blocks(
     space: &Space,
     hamiltonian: &Expr,
@@ -81,7 +81,7 @@ pub(crate) fn conserved_blocks(
     } else if parity {
         let mut blocks = Vec::new();
         for even in [true, false] {
-            let sector = Sector::fermion_parity(space, even)?;
+            let sector = Sector::from_fermion_parity(space, even)?;
             if !sector.is_empty() {
                 blocks.push(BlockBasis::Fock(sector));
             }

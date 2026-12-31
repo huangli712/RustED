@@ -42,7 +42,7 @@ fn totals_excluding(
 /// give `theta_{b,-r}`, and the variance of a quantity is
 /// `sum_b (R - 1) / R sum_r (theta_{b,-r} - mean_r theta_{b,-r})^2`. A
 /// block of fewer than two start vectors contributes nothing.
-pub(crate) fn stratified(
+pub(crate) fn stratified_variances(
     base: &[f64],
     strata: &[(f64, &[Vec<f64>])],
     quantities: impl Fn(&[f64]) -> Vec<f64>,
@@ -103,7 +103,7 @@ mod tests {
         let other = [vec![tiny, 3.0 * tiny]];
         let strata = [(2.0, rows.as_slice()), (1.0, other.as_slice())];
         let of = |t: &[f64]| vec![t[1] / t[0]];
-        let variance = stratified(&[tiny, -tiny], &strata, of)[0];
+        let variance = stratified_variances(&[tiny, -tiny], &strata, of)[0];
         // The two leave-one-out ratios are 16 / 4 and 2 to rounding.
         assert!((variance - 1.0).abs() < 1e-14, "{variance}");
     }
@@ -124,7 +124,7 @@ mod tests {
         let base = [1.0, 1.0];
         let of = |t: &[f64]| vec![t[0], t[1] / t[0]];
         let strata = [(2.0, first.as_slice()), (1.0, second.as_slice())];
-        let found = stratified(&base, &strata, of);
+        let found = stratified_variances(&base, &strata, of);
         let linear = 19.0 / 9.0;
         assert!(
             (found[0] - linear).abs() <= 1e-14,
@@ -145,7 +145,7 @@ mod tests {
             (1.0, second.as_slice()),
             (3.0, single.as_slice()),
         ];
-        let again = stratified(&base, &strata, of);
+        let again = stratified_variances(&base, &strata, of);
         assert!(
             (again[0] - linear).abs() <= 1e-14,
             "{} against {linear}",
