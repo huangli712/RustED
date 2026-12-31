@@ -549,7 +549,7 @@ mod tests {
         let opts = FtlmOpts::default();
         let through = ftlm(&h, &space, &projected, &one, &[], &opts).expect("ftlm");
         let reference = ftlm(&h, &space, &fock, &one, &[], &opts).expect("ftlm");
-        relatively(&through[0], &reference[0], 1e-10);
+        assert_relatively_close(&through[0], &reference[0], 1e-10);
         // the threshold half way between the triplet and the odd singlet
         let through =
             ftlm_tail(&h, &space, &projected, &[0.5], (0.0, 1.0), 0.5, &opts).expect("tail");
@@ -1329,7 +1329,11 @@ mod tests {
     /// Whether every estimate of `a` is within `tolerance` of that of
     /// `b`, relatively: the means and the errors of the partition
     /// function, the energy, the entropy and the heat.
-    fn relatively(a: &ThermodynamicEstimate, b: &ThermodynamicEstimate, tolerance: f64) {
+    fn assert_relatively_close(
+        a: &ThermodynamicEstimate,
+        b: &ThermodynamicEstimate,
+        tolerance: f64,
+    ) {
         let pairs = [
             ("the partition function", &a.partition, &b.partition),
             ("the energy", &a.energy, &b.energy),
@@ -1376,7 +1380,7 @@ mod tests {
                 block,
                 BlockBasis::Projected(projection)
                     if matches!(projection.kind(), ProjectionRepr::Dense(_))
-                        && projection.from().len() == 100
+                        && projection.sector().len() == 100
                         && block.len() == 50
             )
         })

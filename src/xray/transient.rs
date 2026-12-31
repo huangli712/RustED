@@ -103,7 +103,7 @@ impl TransientState {
                 "TransientState::from_real_time: the time {t} is not finite"
             )));
         }
-        let post = real_time.post();
+        let post = real_time.post_quench();
         let mut rho = Vec::with_capacity(post.blocks().len());
         for (b, block) in post.blocks().iter().enumerate() {
             let n = block.evals.len();
@@ -111,7 +111,7 @@ impl TransientState {
             for k in 0..n {
                 for l in 0..n {
                     let phase = Complex::from_polar(1.0, -(block.evals[k] - block.evals[l]) * t);
-                    f.set(k, l, real_time.initial(b).get(k, l) * phase);
+                    f.set(k, l, real_time.initial_density_matrix(b).get(k, l) * phase);
                 }
             }
             rho.push(f);
@@ -344,7 +344,7 @@ mod tests {
         let mut peak: f64 = 0.0;
         for (k, &t) in out.times.iter().enumerate() {
             let found = TransientState::from_states(
-                quench.post().clone(),
+                quench.post_quench().clone(),
                 vec![(1.0, 0, out.states[k].clone())],
             )
             .expect("the transient state");

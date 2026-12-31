@@ -694,7 +694,12 @@ mod tests {
 
     /// Every line of `found` is one of `expected`: as many, the
     /// positions within `1e-9`, the weights within `tolerance`.
-    fn agree_lines(found: &[(f64, f64)], expected: &[(f64, f64)], tolerance: f64, what: &str) {
+    fn assert_lines_close(
+        found: &[(f64, f64)],
+        expected: &[(f64, f64)],
+        tolerance: f64,
+        what: &str,
+    ) {
         assert_eq!(found.len(), expected.len(), "{what}: the lines {found:?}");
         for (x, y) in found.iter().zip(expected) {
             assert!(
@@ -707,7 +712,7 @@ mod tests {
     /// What the script tells of a case of conductivity is met: `<tau>`,
     /// `D_opt`, `D_deg`, the right side of the sum rule, the lines above
     /// `1e-6`, the regular conductivity on the grid, and the sum rule.
-    fn meets(
+    fn assert_meets_script(
         found: &OpticalConductivity,
         told: &[f64; 6],
         lines: &[(f64, f64)],
@@ -744,7 +749,7 @@ mod tests {
             "{what}: the residual {}",
             found.residual
         );
-        agree_lines(&strong(&found.lines, 1e-6), lines, 1e-10, what);
+        assert_lines_close(&strong(&found.lines, 1e-6), lines, 1e-10, what);
         assert_reals_close(&found.sigma_reg, sigma, 1e-10, what);
     }
 
@@ -806,7 +811,7 @@ mod tests {
         assert!(found.sigma_reg.iter().all(|&x| x == 0.0));
         assert!((found.sum_rule - 2.0 * PI / 3.0).abs() <= 1e-12);
         assert!(found.residual.abs() <= 1e-12, "{}", found.residual);
-        meets(&found, &SPINLESS, &[], &[0.0; 49], "the spinless ring");
+        assert_meets_script(&found, &SPINLESS, &[], &[0.0; 49], "the spinless ring");
     }
 
     /// The Hubbard ring at zero temperature against the script, for
@@ -830,7 +835,7 @@ mod tests {
                 &ConductivityOpts::default(),
             )
             .expect("conductivity");
-            meets(
+            assert_meets_script(
                 &found,
                 &HUBBARD_ZERO,
                 &HUBBARD_ZERO_LINES,
@@ -856,7 +861,7 @@ mod tests {
         assert!(!trace.capped);
         assert_eq!(trace.omitted_bound, 0.0);
         assert!(found.drude.degenerate > 0.0);
-        meets(
+        assert_meets_script(
             &found,
             &HUBBARD_BETA,
             &HUBBARD_BETA_LINES,
@@ -894,7 +899,7 @@ mod tests {
         };
         let found = conductivity(&h, &space, &blocks, &current, &kinetic, 1.0, &[0.0], &opts)
             .expect("conductivity");
-        agree_lines(
+        assert_lines_close(
             &found.lines,
             &[
                 (-2.0, PI / 6.0),

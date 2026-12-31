@@ -8,7 +8,7 @@
 use crate::error::Error;
 use crate::thermal::draw::Draw;
 
-use crate::sampling::{stratified, stratum_totals};
+use crate::sampling::{stratified_variances, stratum_totals};
 
 /// Every quantity of the totals `t` at the inverse temperature `beta`,
 /// the sums shifted by `e_ref`: the partition function, the energy, the
@@ -41,7 +41,7 @@ pub(super) fn estimates(
     let of = |t: &[f64]| quantities(beta, e_ref, t);
     let values = of(&stratum_totals(base, strata));
     let variances = if sampled {
-        stratified(base, strata, of)
+        stratified_variances(base, strata, of)
     } else {
         vec![0.0; values.len()]
     };
@@ -133,7 +133,7 @@ mod tests {
     /// with the weight of one of its start vectors; the rescaled rows are
     /// those of the draws times their factor on the new scale.
     #[test]
-    fn the_totals_and_the_rescaled_rows() {
+    fn the_totals_and_the_rescaled_rows_are_as_defined() {
         let first = [vec![1.0, 0.0], vec![3.0, 0.0]];
         let second = [vec![10.0, 10.0]];
         let strata = [(0.5, first.as_slice()), (2.0, second.as_slice())];

@@ -13,7 +13,7 @@ use crate::krylov::{LanczosBasis, Tridiagonalization};
 use crate::thermal::storage::BasisStorage;
 
 use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
-use crate::vector::project;
+use crate::vector::project_out;
 
 /// The spectral measure and optional imaginary-time vectors of one start.
 pub(super) struct PropagatedStart {
@@ -65,8 +65,8 @@ pub(super) fn propagate(
             // Use the same deflated product in both passes of the recurrence.
             let matvec = |x: &[Complex]| -> Result<Vec<Complex>, Error> {
                 let mut y = action.apply(x)?;
-                project(&mut y, low);
-                project(&mut y, low);
+                project_out(&mut y, low);
+                project_out(&mut y, low);
                 Ok(y)
             };
             let space: Tridiagonalization = tridiagonalize_free(dim, &matvec, start, krylov)?;

@@ -333,7 +333,7 @@ mod tests {
                         block,
                         BlockBasis::Projected(projection)
                             if matches!(projection.kind(), ProjectionRepr::Dense(_))
-                                && projection.from().len() == 400
+                                && projection.sector().len() == 400
                                 && !projection.is_empty()
                     )
                 })

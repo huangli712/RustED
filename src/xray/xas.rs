@@ -1250,7 +1250,7 @@ mod tests {
         let (edge, gamma, t) = (0.0, 0.2, 0.37);
         let coherent = TransientState::from_real_time(&model.quench, t).expect("transient");
         let bare = TransientState::new(
-            model.quench.post().clone(),
+            model.quench.post_quench().clone(),
             vec![diagonal(&[model.c[0].abs_sqr(), model.c[1].abs_sqr()])],
         )
         .expect("transient");

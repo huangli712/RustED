@@ -267,7 +267,7 @@ impl ThermalState {
     ///
     /// # Errors
     /// Returns the errors of `ThermalState::density_matrix`.
-    pub fn n(&self, mode: FactorId) -> Result<f64, Error> {
+    pub fn occupation(&self, mode: FactorId) -> Result<f64, Error> {
         Ok(self.density_matrix(&[mode])?[0].re)
     }
 
@@ -521,8 +521,8 @@ mod tests {
         let n = ((beta * mu).exp() + (beta * (2.0 * mu - u)).exp()) / z;
         let d = (beta * (2.0 * mu - u)).exp() / z;
         let ids = space.storage_order();
-        assert!((state.n(ids[0]).expect("n") - n).abs() < 1e-14);
-        assert!((state.n(ids[1]).expect("n") - n).abs() < 1e-14);
+        assert!((state.occupation(ids[0]).expect("n") - n).abs() < 1e-14);
+        assert!((state.occupation(ids[1]).expect("n") - n).abs() < 1e-14);
         assert!((state.double_occupancy(ids[0], ids[1]).expect("d") - d).abs() < 1e-14);
         let z_shift = (-beta * mu).exp() + 2.0 + (-beta * (u - mu)).exp();
         assert!((state.shifted_partition_function() - z_shift).abs() < 1e-13);
@@ -543,7 +543,7 @@ mod tests {
         let state = thermal(&h, &space, 1.0);
         assert!((state.shifted_partition_function() - (1.0 + (-1.0f64).exp())).abs() < 1e-14);
         assert!((state.energy_min() + 1.0).abs() < 1e-14);
-        assert!((state.n(id).expect("n") - 1.0 / (1.0 + (-1.0f64).exp())).abs() < 1e-14);
+        assert!((state.occupation(id).expect("n") - 1.0 / (1.0 + (-1.0f64).exp())).abs() < 1e-14);
         let physical =
             state.shifted_partition_function() * (-state.beta() * state.energy_min()).exp();
         assert!((physical - (1.0 + 1.0f64.exp())).abs() < 1e-13);
@@ -563,7 +563,7 @@ mod tests {
         let state = ThermalState::new(diag, 1.0).expect("thermal");
         let expected = state.expectation(&h).expect("number");
         assert_eq!(expected, Complex::ONE);
-        assert_eq!(state.n(mode).expect("occupation"), expected.re);
+        assert_eq!(state.occupation(mode).expect("occupation"), expected.re);
         assert_eq!(state.density_matrix(&[mode]).expect("rho"), [expected]);
     }
 
@@ -585,7 +585,7 @@ mod tests {
         assert!((rho[1] + Complex::I.scale(0.5)).abs() < 1e-14, "{rho:?}");
         assert_eq!(rho[2], rho[1].conj());
         assert!(matches!(
-            state.n(FactorId::new(2)),
+            state.occupation(FactorId::new(2)),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -599,7 +599,10 @@ mod tests {
         let h = total_number(&space);
         let occupied = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(1)]).expect("one"));
         let state = ThermalState::new(dense_spectrum(&h, &space, &occupied), 1.0).expect("thermal");
-        assert!(matches!(state.n(modes[0]), Err(Error::InvalidInput(_))));
+        assert!(matches!(
+            state.occupation(modes[0]),
+            Err(Error::InvalidInput(_))
+        ));
 
         let blocks = [0, 1, 2].map(|s| BlockBasis::Fock(Sector::from_sorted(&space, vec![s])));
         let diag = diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diag");
@@ -622,13 +625,13 @@ mod tests {
         let up = [ids[0], ids[2]];
         let rho = state.density_matrix(&up).expect("rho");
         for a in 0..2 {
-            assert!((rho[2 * a + a].re - state.n(up[a]).expect("n")).abs() < 1e-13);
+            assert!((rho[2 * a + a].re - state.occupation(up[a]).expect("n")).abs() < 1e-13);
             assert!(rho[2 * a + a].im.abs() < 1e-14);
             for b in 0..2 {
                 assert!((rho[2 * a + b] - rho[2 * b + a].conj()).abs() < 1e-14);
             }
         }
-        let total: f64 = (0..4).map(|k| state.n(ids[k]).expect("n")).sum();
+        let total: f64 = (0..4).map(|k| state.occupation(ids[k]).expect("n")).sum();
         assert!((rho[0].re + rho[3].re - total / 2.0).abs() < 1e-13);
     }
 
@@ -730,7 +733,7 @@ mod tests {
         let (space, h, mode) = quarter_level(1.0);
         let state = thermal(&h, &space, 1.0);
         let (z, emin) = (state.shifted_partition_function(), state.energy_min());
-        assert!((state.n(mode).expect("n") - 0.2).abs() < 1e-12);
+        assert!((state.occupation(mode).expect("n") - 0.2).abs() < 1e-12);
         let plain = state.clone().truncate(0.0).expect("zero cutoff");
         assert_eq!(plain.omitted, 0.0);
         for b in 0..state.diagonalized().blocks().len() {
@@ -749,7 +752,7 @@ mod tests {
         assert_eq!(state.shifted_partition_function(), z);
         assert_eq!(state.energy_min(), emin);
         assert_eq!(state.diagonalized().blocks().len(), 2);
-        assert!(state.n(mode).expect("n").abs() < 1e-12);
+        assert!(state.occupation(mode).expect("n").abs() < 1e-12);
         // `<H>` is the masked `eps e^{-beta eps} / Z_shift`
         assert!(state.energy().abs() < 1e-12);
 
@@ -919,7 +922,7 @@ mod tests {
     /// The thermodynamic quantities of the Hubbard atom are the closed
     /// forms within `1e-12` over a range of temperatures.
     #[test]
-    fn the_thermodynamic_potentials_of_the_hubbard_atom() {
+    fn the_atom_thermodynamics_are_the_closed_forms() {
         let (u, mu) = (1.7, 0.6);
         let (space, h) = hubbard(1, 0.0, u, mu);
         for beta in [0.05, 0.3, 1.0, 4.0, 20.0] {
@@ -949,7 +952,7 @@ mod tests {
     /// Davidson and Lanczos agree on the momentum blocks of a complex
     /// phase within `1e-9`; the dense form of no block was generated.
     #[test]
-    fn the_structured_blocks_through_the_entries() {
+    fn structured_blocks_give_the_dense_expectations() {
         let sites = 6;
         let model = hubbard_ring(sites, 1.0, 4.0, 2.0);
         let (space, h) = (&model.space, &model.hamiltonian);
@@ -1072,7 +1075,7 @@ mod tests {
     /// `diagonalize_thermal` and `ground_level` agree as on the
     /// structured blocks.
     #[test]
-    fn the_dense_blocks_through_the_entries() {
+    fn dense_blocks_give_the_dense_expectations() {
         for (sites, n, spins) in [(5usize, 2usize, &[0usize][..]), (6, 3, &[0, 1][..])] {
             let model = hubbard_ring(sites, 1.0, 4.0, 2.0);
             let (space, h) = (&model.space, &model.hamiltonian);

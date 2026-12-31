@@ -23,7 +23,7 @@ use crate::models::bond_terms;
 /// # Errors
 /// Returns `Error::InvalidInput` for a flux the lattice does not take
 /// and for an axis that is not `0`, `1` or `2`, and the errors of
-/// `Lattice::neighbours`.
+/// `Lattice::bonds`.
 pub fn lattice_current(lattice: &Lattice, hopping: &Hopping, axis: usize) -> Result<Expr, Error> {
     bond_terms(lattice, hopping, "lattice_current", axis, 0.0, 1)
 }
@@ -40,7 +40,7 @@ pub fn lattice_current(lattice: &Lattice, hopping: &Hopping, axis: usize) -> Res
 /// # Errors
 /// Returns `Error::InvalidInput` for a flux the lattice does not take
 /// and for an axis that is not `0`, `1` or `2`, and the errors of
-/// `Lattice::neighbours`.
+/// `Lattice::bonds`.
 pub fn bond_kinetic(lattice: &Lattice, hopping: &Hopping, axis: usize) -> Result<Expr, Error> {
     bond_terms(lattice, hopping, "bond_kinetic", axis, 0.0, 2)
 }
@@ -53,7 +53,7 @@ pub fn bond_kinetic(lattice: &Lattice, hopping: &Hopping, axis: usize) -> Result
 /// # Errors
 /// Returns `Error::InvalidInput` for a flux the lattice does not take
 /// and for an axis that is not `0`, `1` or `2`, and the errors of
-/// `Lattice::neighbours`.
+/// `Lattice::bonds`.
 pub(super) fn current_at(
     lattice: &Lattice,
     hopping: &Hopping,
@@ -75,7 +75,7 @@ mod tests {
 
     use crate::models::hubbard_chain;
     use crate::models::hubbard_peierls;
-    use crate::testing::{deviation, hamiltonian_block, hermiticity, operator_block};
+    use crate::testing::{deviation, hamiltonian_block, hermiticity_violation, operator_block};
 
     /// The matrix `x a + y b + z c`.
     fn blend(a: &DenseMat, x: f64, b: &DenseMat, y: f64, c: &DenseMat, z: f64) -> DenseMat {
@@ -118,8 +118,8 @@ mod tests {
                 9,
                 &charges,
             );
-            assert!(hermiticity(&j) < 1e-14);
-            assert!(hermiticity(&tau) < 1e-14);
+            assert!(hermiticity_violation(&j) < 1e-14);
+            assert!(hermiticity_violation(&tau) < 1e-14);
             let (plus, zero, minus) = (
                 hamiltonian(axis, h),
                 hamiltonian(axis, 0.0),
@@ -147,7 +147,7 @@ mod tests {
         let hand = |a: f64| {
             let model = hubbard_chain(4, 0.0, 0.0, 0.0).expect("chain");
             let mut terms = Vec::new();
-            for bond in chain.neighbours(0).expect("bonds") {
+            for bond in chain.bonds(0).expect("bonds") {
                 for spin in [Spin::Up, Spin::Down] {
                     let (x, y) = (model.mode(bond.from, spin), model.mode(bond.to, spin));
                     let z = Complex::from_polar(1.0, a * bond.vector[0]);
@@ -180,7 +180,7 @@ mod tests {
             flux: 0.0,
         };
         let square = Lattice::square(3, 3, [true; 2]).expect("square");
-        let bonds = square.neighbours(0).expect("bonds");
+        let bonds = square.bonds(0).expect("bonds");
         let along = |axis: usize| bonds.iter().filter(|bond| bond.vector[axis] != 0.0).count();
         let number = |operator: &Expr| operator.terms().len();
         for axis in 0..2 {
