@@ -216,7 +216,7 @@ mod tests {
 
     use crate::testing::{
         action_within, applied, assert_vectors_close, dense_block, fock_blocks, hubbard,
-        mixed_with_boson, mixed_with_boson_operator, random,
+        mixed_with_boson, mixed_with_boson_operator, random, whole_sector,
     };
 
     /// On every particle-number sector of the 4-site chain the rows path
@@ -237,8 +237,8 @@ mod tests {
     /// with the dense block: the steps of every kind are applied.
     #[test]
     fn the_rows_path_and_the_table_agree_on_a_mixed_space() {
-        let (space, ids) = mixed_with_boson();
-        let all = Sector::new(&space, &[]).expect("sector");
+        let (space, ids) = mixed_with_boson(1, 1);
+        let all = whole_sector(&space);
         assert_product_close(
             &space,
             &mixed_with_boson_operator(&ids),

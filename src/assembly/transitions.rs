@@ -211,33 +211,7 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::symmetry::connected_components;
-    use crate::testing::{action_within, modes};
-
-    /// Space of `n` spin-up fermions.
-    fn fermions(n: usize) -> (Space, Vec<FactorId>) {
-        let ids: Vec<FactorId> = (0..n).map(FactorId::new).collect();
-        let space = Space::new(
-            ids.iter()
-                .map(|id| Factor::Fermion {
-                    site: id.index(),
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new");
-        (space, ids)
-    }
-
-    /// The sector of `k` fermions.
-    fn sector(space: &Space, k: usize) -> Sector {
-        Sector::new(space, &[Charge::NFermion(k)]).expect("sector")
-    }
-
-    /// The expression of a single operator.
-    fn one(elem: Elem) -> Expr {
-        Expr::new(Complex::ONE, vec![elem])
-    }
+    use crate::testing::{action_within, modes, one, sector, whole_sector};
 
     /// The half-filled spin-zero sector of the 10-site Hubbard chain
     /// has 63,504 states, too many for a dense block: the sparse matrix
@@ -309,7 +283,7 @@ mod tests {
             Factor::Spin { site: 1, s2: 1 },
         ])
         .expect("Space::new");
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let (f, s) = (FactorId::new(0), FactorId::new(1));
         for bad in [
             one(Elem::Annihilate(s)),
@@ -338,7 +312,7 @@ mod tests {
     /// while a surviving sum is still refused.
     #[test]
     fn vanishing_terms_map_nothing_outside() {
-        let (space, ids) = fermions(2);
+        let (space, ids) = modes(2);
         let vacuum = sector(&space, 0);
         let create = || Term::new(Complex::ONE, vec![Elem::Create(ids[0])]);
         let opposite = Term::new(-Complex::ONE, vec![Elem::Create(ids[0])]);
@@ -375,8 +349,8 @@ mod tests {
 
     #[test]
     fn the_same_compensated_sum_decides_an_edge_and_a_leak() {
-        let (space, ids) = fermions(1);
-        let all = Sector::new(&space, &[]).expect("sector");
+        let (space, ids) = modes(1);
+        let all = whole_sector(&space);
         let vacuum = sector(&space, 0);
         let op = Expr::from_terms(
             [1e16, 1.0, -1e16]
@@ -407,7 +381,7 @@ mod tests {
     /// would let the operator leave the sector unnoticed.
     #[test]
     fn the_outside_applications_keep_their_sum() {
-        let (space, ids) = fermions(2);
+        let (space, ids) = modes(2);
         let vacuum = sector(&space, 0);
         let big = Complex::from(2f64.powi(54));
         let leak = Expr::from_terms(vec![
@@ -488,10 +462,10 @@ mod tests {
     /// Equal state bits in a different space do not describe this block.
     #[test]
     fn transitions_and_leaks_refuse_foreign_sectors() {
-        let (space, _) = fermions(1);
+        let (space, _) = modes(1);
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
-        let local = Sector::new(&space, &[]).expect("local sector");
-        let foreign = Sector::new(&spin, &[]).expect("foreign sector");
+        let local = whole_sector(&space);
+        let foreign = whole_sector(&spin);
         assert_eq!(local.states(), foreign.states());
         for (from, to) in [(&foreign, &local), (&local, &foreign)] {
             assert!(matches!(
@@ -519,7 +493,7 @@ mod tests {
                 Err(other) => panic!("{what} was expected, got {other:?}"),
             }
         }
-        let (space, ids) = fermions(2);
+        let (space, ids) = modes(2);
         let h = one(Elem::Number(ids[0]));
         let empty = BlockBasis::Fock(sector(&space, 3));
         let full = BlockBasis::Fock(sector(&space, 1));

@@ -490,8 +490,8 @@ mod tests {
     use crate::testing::{
         action_within, applied, assert_vectors_close, dense_block, general_action,
         hermitian_action, hubbard, hubbard_ring, mixed_with_boson, mixed_with_boson_operator,
-        random, ring_current, ring_particle_hole, ring_symmetries, ring_translation, sector_of_two,
-        structured,
+        random, ring_current, ring_particle_hole, ring_symmetries, ring_translation, sector,
+        structured, whole_sector,
     };
 
     /// The action of `expr` on the projected `block`, structured or of a
@@ -559,7 +559,7 @@ mod tests {
     #[test]
     fn apply_is_the_product_of_the_dense_block() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let dim = sector.len();
         let table = h.transitions(&space, &sector, &sector, 0.0).expect("table");
         let dense = table.to_dense(dim, dim);
@@ -585,7 +585,7 @@ mod tests {
     #[test]
     fn an_operator_leaving_the_sector_is_refused() {
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let lifting = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
         let direct = lifting
             .transitions(&space, &sector, &sector, 0.0)
@@ -604,7 +604,7 @@ mod tests {
     #[test]
     fn a_vector_of_the_wrong_length_is_refused() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let dim = sector.len();
         let short = vec![Complex::ONE; dim - 1];
         let long = vec![Complex::ONE; dim + 1];
@@ -649,7 +649,7 @@ mod tests {
     #[test]
     fn the_shared_table_product_is_the_serial_one() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let small =
             Action::on_sector_within(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true)
                 .expect("table");
@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn the_parallel_product_is_the_serial_one() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let rows =
             Action::on_sector_within(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, false)
                 .expect("rows");
@@ -960,8 +960,8 @@ mod tests {
     /// second call gives the same slice.
     #[test]
     fn the_diagonal_is_the_dense_one_and_is_kept() {
-        let (space, ids) = mixed_with_boson();
-        let all = Sector::new(&space, &[]).expect("sector");
+        let (space, ids) = mixed_with_boson(1, 1);
+        let all = whole_sector(&space);
         let expr = mixed_with_boson_operator(&ids);
         let block = dense_block(&space, &expr, &all);
         let expected: Vec<f64> = (0..all.len()).map(|r| block.get(r, r).re).collect();

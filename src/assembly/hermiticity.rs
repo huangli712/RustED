@@ -197,47 +197,23 @@ mod tests {
     use std::sync::Arc;
 
     use crate::assembly::Action;
-    use crate::hilbert::{Charge, Factor, FactorId, Spin};
+    use crate::hilbert::FactorId;
     use crate::operators::{Coef, Elem, Term};
 
     use crate::budget::DENSE_BUDGET;
 
     use crate::operators::hermitian_pair;
 
-    use crate::testing::{excitation, general_action, hermitian_action, hubbard, sector_of_two};
-
-    /// Space of `n` spin-up fermions.
-    fn fermions(n: usize) -> (Space, Vec<FactorId>) {
-        let ids: Vec<FactorId> = (0..n).map(FactorId::new).collect();
-        let space = Space::new(
-            ids.iter()
-                .map(|id| Factor::Fermion {
-                    site: id.index(),
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new");
-        (space, ids)
-    }
-
-    /// The sector of `k` fermions.
-    fn sector(space: &Space, k: usize) -> Sector {
-        Sector::new(space, &[Charge::NFermion(k)]).expect("sector")
-    }
-
-    /// The expression of a single operator.
-    fn one(elem: Elem) -> Expr {
-        Expr::new(Complex::ONE, vec![elem])
-    }
+    use crate::testing::{
+        excitation, general_action, hermitian_action, hubbard, modes, one, sector,
+    };
 
     /// The Hermiticity check refuses unpaired operators and unrelated
     /// time-dependent coefficients, and accepts Hermitian pairs.
     #[test]
     fn unpaired_operators_and_unrelated_time_dependent_coefficients_are_refused_and_hermitian_pairs_pass()
      {
-        let (space, ids) = fermions(4);
+        let (space, ids) = modes(4);
         let n2 = sector(&space, 2);
         let bad = one(Elem::Number(ids[0])) + Expr::new(Complex::I, vec![Elem::Number(ids[1])]);
         let err = bad
@@ -286,7 +262,7 @@ mod tests {
     #[test]
     fn hermitian_refuses_what_general_takes() {
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let one_way = excitation(0, 1);
         assert!(matches!(
             hermitian_action(&space, &one_way, &sector),
@@ -301,7 +277,7 @@ mod tests {
     #[test]
     fn a_non_hermitian_block_is_refused_by_both_representations() {
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let imaginary = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))])
             + Expr::new(Complex::I, vec![Elem::Number(FactorId::new(1))]);
         for expr in [excitation(0, 1), imaginary] {

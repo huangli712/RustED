@@ -248,7 +248,8 @@ mod tests {
 
     use std::sync::Arc;
 
-    use fir::rng::{Rng, Xorshift64};
+    use fir::rng::Xorshift64;
+
     use fir::testing::is_close_complex;
 
     use crate::blocks::Projection;
@@ -257,7 +258,7 @@ mod tests {
     use crate::sparse::CsrExt;
 
     use crate::operators::hermitian_pair;
-    use crate::testing::hubbard;
+    use crate::testing::{hermitian, hubbard, modes, one, sector, whole_sector};
 
     /// Assert two matrices agree entry by entry.
     fn assert_matrices_close(a: &DenseMat, b: &DenseMat, tol: f64) {
@@ -272,32 +273,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// Space of `n` spin-up fermions.
-    fn fermions(n: usize) -> (Space, Vec<FactorId>) {
-        let ids: Vec<FactorId> = (0..n).map(FactorId::new).collect();
-        let space = Space::new(
-            ids.iter()
-                .map(|id| Factor::Fermion {
-                    site: id.index(),
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new");
-        (space, ids)
-    }
-
-    /// The sector of `k` fermions.
-    fn sector(space: &Space, k: usize) -> Sector {
-        Sector::new(space, &[Charge::NFermion(k)]).expect("sector")
-    }
-
-    /// The expression of a single operator.
-    fn one(elem: Elem) -> Expr {
-        Expr::new(Complex::ONE, vec![elem])
     }
 
     /// Assemble `expr` from sector `k` to sector `l` at time 0.
@@ -331,7 +306,7 @@ mod tests {
         assert_matrices_close(&csr.to_dense(), &dense, 1e-15);
         csr.check_hermitian().expect("hermitian");
 
-        let (space, ids) = fermions(6);
+        let (space, ids) = modes(6);
         let annihilation = one(Elem::Annihilate(ids[2]));
         let (from, to) = (sector(&space, 4), sector(&space, 3));
         let dense = annihilation
@@ -347,7 +322,7 @@ mod tests {
     /// `{c_a, c^dag_b} = delta_ab` on every state of every sector.
     #[test]
     fn the_anticommutators_are_the_kronecker_symbols_on_every_state_of_every_sector() {
-        let (space, ids) = fermions(4);
+        let (space, ids) = modes(4);
         let n = ids.len();
         for k in 0..=n {
             for (a, id_a) in ids.iter().enumerate() {
@@ -385,7 +360,7 @@ mod tests {
             n_max: 3,
         }])
         .expect("Space::new");
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let b = space.storage_order()[0];
         let annih = one(Elem::Annihilate(b))
             .assemble(&space, &all, &all, 0.0)
@@ -420,7 +395,7 @@ mod tests {
     fn the_spin_operators_obey_the_su_2_algebra_for_every_spin_up_to_3() {
         for s2 in 1..=6 {
             let space = Space::new(vec![Factor::Spin { site: 0, s2 }]).expect("Space::new");
-            let all = Sector::new(&space, &[]).expect("sector");
+            let all = whole_sector(&space);
             let s = space.storage_order()[0];
             let block = |elem| {
                 one(elem)
@@ -452,7 +427,7 @@ mod tests {
     #[test]
     fn the_dense_block_of_a_table_equals_the_assembled_block_and_a_hermitian_pair_assembles_to_a_hermitian_block()
      {
-        let (space, ids) = fermions(4);
+        let (space, ids) = modes(4);
         let sector = sector(&space, 2);
         let term = Term {
             coef: Coef::Time(Arc::new(|t| Complex::from_polar(t, t))),
@@ -518,26 +493,6 @@ mod tests {
         assert!((m.get(1, 1).re + 1.0).abs() < 1e-14);
     }
 
-    /// A random Hermitian matrix, with real elements when `real`.
-    fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> DenseMat {
-        let mut a = DenseMat::zeros(n);
-        for i in 0..n {
-            for j in i..n {
-                let z = Complex::new(
-                    rng.next_f64() - 0.5,
-                    if real { 0.0 } else { rng.next_f64() - 0.5 },
-                );
-                if i == j {
-                    a.set(i, i, Complex::from(z.re));
-                } else {
-                    a.set(i, j, z);
-                    a.set(j, i, z.conj());
-                }
-            }
-        }
-        a
-    }
-
     /// Largest distance between the assembled block of the imported `a`
     /// and `a` itself.
     fn round_trip(space: &Space, sector: &Sector, a: &DenseMat) -> f64 {
@@ -558,7 +513,7 @@ mod tests {
     #[test]
     fn random_hermitian_blocks_round_trip_through_an_operator_expression() {
         let mut rng = Xorshift64::new(11);
-        let (space, _) = fermions(4);
+        let (space, _) = modes(4);
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let a = hermitian(6, true, &mut rng);
         assert!(round_trip(&space, &n2, &a) < 1e-15);
@@ -582,7 +537,7 @@ mod tests {
             Factor::Spin { site: 0, s2: 1 },
         ])
         .expect("Space::new");
-        let all = Sector::new(&mixed, &[]).expect("sector");
+        let all = whole_sector(&mixed);
         assert_eq!(all.len(), 24);
         let a = hermitian(24, false, &mut rng);
         assert!(round_trip(&mixed, &all, &a) < 1e-15);
@@ -598,7 +553,7 @@ mod tests {
     #[test]
     fn an_imported_expression_returns_its_precomputed_table_and_loses_it_when_combined() {
         let mut rng = Xorshift64::new(5);
-        let (space, ids) = fermions(4);
+        let (space, ids) = modes(4);
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let a = hermitian(6, true, &mut rng);
         let expr = Expr::from_dense_matrix(&space, &n2, &a).expect("import");
@@ -635,7 +590,7 @@ mod tests {
     #[test]
     fn wrong_shapes_non_finite_elements_and_non_hermitian_blocks_are_refused() {
         let mut rng = Xorshift64::new(3);
-        let (space, _) = fermions(4);
+        let (space, _) = modes(4);
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let err = Expr::from_dense_matrix(&space, &n2, &DenseMat::zeros(3)).expect_err("shape");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
@@ -675,7 +630,7 @@ mod tests {
     /// A sector without a state is refused, whatever the matrix.
     #[test]
     fn a_sector_without_a_state_is_refused() {
-        let (space, _) = fermions(4);
+        let (space, _) = modes(4);
         let empty = Sector::new(&space, &[Charge::NFermion(5)]).expect("sector");
         let err =
             Expr::from_dense_matrix(&space, &empty, &DenseMat::zeros(1)).expect_err("refused");

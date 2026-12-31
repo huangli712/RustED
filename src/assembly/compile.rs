@@ -341,36 +341,11 @@ mod tests {
 
     use fir::rng::{Lcg, Rng};
 
-    use crate::hilbert::{FactorId, Sector, Spin};
+    use crate::hilbert::FactorId;
     use crate::operators::{Coef, Term};
 
     use crate::assembly::{apply_elem, apply_term};
-
-    /// Two fermions, a boson with at most two bosons and a spin 1: the
-    /// space and the identifiers of its factors in this order.
-    fn mixed() -> (Space, Vec<FactorId>) {
-        let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-            Factor::Boson {
-                site: 0,
-                orbital: 0,
-                n_max: 2,
-            },
-            Factor::Spin { site: 0, s2: 2 },
-        ])
-        .expect("Space::new");
-        (space, ids)
-    }
+    use crate::testing::{mixed_with_boson, whole_sector};
 
     /// The elementary operators that act on the mixed space.
     fn elems(ids: &[FactorId]) -> Vec<Elem> {
@@ -398,7 +373,7 @@ mod tests {
     /// the operators are validated before the coefficients.
     #[test]
     fn compile_refuses_invalid_expressions() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson(2, 2);
         let nan = Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]);
         let err = compile(&space, &nan, 0.0).expect_err("non-finite");
         assert_eq!(
@@ -430,7 +405,7 @@ mod tests {
     /// included; the imaginary part of the original amplitude is a zero.
     #[test]
     fn the_steps_are_the_elementary_operators() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson(2, 2);
         for elem in elems(&ids) {
             let step = Step::new(&space, elem).expect("step");
             for state in 0..space.dim() as State {
@@ -457,8 +432,8 @@ mod tests {
     /// refused with the error of `Expr::transitions`.
     #[test]
     fn the_steps_refuse_what_the_expression_refuses() {
-        let (space, ids) = mixed();
-        let all = Sector::new(&space, &[]).expect("sector");
+        let (space, ids) = mixed_with_boson(2, 2);
+        let all = whole_sector(&space);
         for elem in [
             Elem::Number(FactorId::new(4)),
             Elem::Annihilate(ids[3]),
@@ -478,7 +453,7 @@ mod tests {
     /// spins, constant and time-dependent coefficients.
     #[test]
     fn the_adjoint_of_the_compiled_terms_is_the_compiled_adjoint() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson(2, 2);
         let [f, g, b, s] = [ids[0], ids[1], ids[2], ids[3]];
         let expr = Expr::from_terms(vec![
             Term::new(
@@ -509,7 +484,7 @@ mod tests {
     /// the coefficient times either the same number.
     #[test]
     fn the_chain_of_steps_is_the_term() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson(2, 2);
         let pool = elems(&ids);
         let mut noise = Lcg::new(0x2545_F491_4F6C_DD1D);
         let mut next = move || (noise.next_u64() >> 11) as usize;

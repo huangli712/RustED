@@ -115,7 +115,7 @@ mod tests {
 
     use crate::testing::{
         assert_vectors_close, dense_block, fock_blocks, hubbard, mixed_with_boson,
-        mixed_with_boson_operator, random, ring_current, sector_of_two,
+        mixed_with_boson_operator, random, ring_current, sector, whole_sector,
     };
 
     /// The bounds of the table of the Hamiltonian on the two-particle
@@ -140,7 +140,7 @@ mod tests {
     /// 4-site chain.
     fn sizing() -> Sizing {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let dim = sector.len();
         let terms = compile(&space, &h, 0.0).expect("compiled");
         let mut column = ColumnScan::new(h.terms().len());
@@ -165,8 +165,8 @@ mod tests {
     /// without a panic; the rows path refuses a vector of another length.
     #[test]
     fn invalid_expressions_are_refused_by_both_representations() {
-        let (space, ids) = mixed_with_boson();
-        let all = Sector::new(&space, &[]).expect("sector");
+        let (space, ids) = mixed_with_boson(1, 1);
+        let all = whole_sector(&space);
         for expr in [
             Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]),
             Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(9))]),
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn a_leak_is_refused_and_a_cancelled_one_is_not() {
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let lifting = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
         for table in [true, false] {
             let err = Action::on_sector_within(
@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn a_cached_table_is_converted_only_when_its_conversion_fits() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let dim = sector.len();
         let expr = Expr::from_dense_matrix(&space, &sector, &dense_block(&space, &h, &sector))
             .expect("cached");
@@ -342,7 +342,7 @@ mod tests {
     #[test]
     fn a_candidate_one_byte_short_is_skipped() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let sizing = sizing();
         for (peak, resident) in [
             (sizing.early.peak - 1, DENSE_BUDGET),
@@ -370,7 +370,7 @@ mod tests {
     #[test]
     fn the_rows_path_is_admitted_stage_by_stage() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let sizing = sizing();
         let (terms, workspace) = (sizing.terms, sizing.workspace);
         let refused = |expr: &Expr,
@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn with_ample_allowances_the_transition_table_is_built() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let action =
             Action::on_sector_within(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true)
                 .expect("table");
@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn the_table_is_built_from_the_counts_of_a_scan() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
+        let sector = sector(&space, 2);
         let sizing = sizing();
         assert!(sizing.counted.peak < sizing.early.peak);
         assert!(sizing.counted.resident < sizing.early.resident);

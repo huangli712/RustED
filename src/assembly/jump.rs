@@ -466,6 +466,7 @@ mod tests {
     use crate::dynamics::dynamics_zero;
     use crate::operators::constant;
     use crate::realtime::evolve_two_time;
+    use crate::testing::whole_sector;
 
     fn projected(parent: &Sector, cols: usize, values: &[f64]) -> BlockBasis {
         let matrix = DenseMat::from_real(parent.len(), cols, values);
@@ -475,7 +476,7 @@ mod tests {
     #[test]
     fn spin_ladders_return_to_the_initial_projected_block() {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
-        let parent = Sector::new(&space, &[]).expect("sector");
+        let parent = whole_sector(&space);
         let blocks = [
             projected(&parent, 2, &[1.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
             projected(&parent, 1, &[0.0, 1.0, 0.0]),
@@ -510,7 +511,7 @@ mod tests {
             spin: Spin::Up,
         }])
         .expect("fermion");
-        let parent = Sector::new(&space, &[]).expect("sector");
+        let parent = whole_sector(&space);
         let mut blocks = [
             projected(&parent, 1, &[1.0, 0.0]),
             projected(&parent, 1, &[0.0, 1.0]),
@@ -584,7 +585,7 @@ mod tests {
     #[test]
     fn a_projected_jump_uses_only_the_source_subspace() {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
-        let parent = Sector::new(&space, &[]).expect("sector");
+        let parent = whole_sector(&space);
         let blocks = [
             projected(&parent, 1, &[0.0, 1.0, 0.0]),
             BlockBasis::Fock(Sector::from_states(&space, vec![2]).expect("highest weight")),
@@ -610,7 +611,7 @@ mod tests {
     #[test]
     fn a_tiny_image_needs_the_right_block_and_a_budget() {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("spin half");
-        let parent = Sector::new(&space, &[]).expect("sector");
+        let parent = whole_sector(&space);
         let blocks = [
             projected(&parent, 1, &[1.0, 0.0]),
             projected(&parent, 1, &[0.0, 1.0]),
@@ -630,7 +631,7 @@ mod tests {
     #[test]
     fn a_split_image_is_refused_before_a_target_is_reported() {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
-        let parent = Sector::new(&space, &[]).expect("sector");
+        let parent = whole_sector(&space);
         let blocks = [
             projected(&parent, 2, &[1.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
             projected(&parent, 1, &[0.0, 1.0, 0.0]),
