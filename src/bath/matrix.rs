@@ -17,7 +17,7 @@ use crate::error::Error;
 
 use crate::dense::HERMITICITY_TOLERANCE;
 
-use crate::bath::chain::measure_matsubara;
+use crate::bath::chain::matsubara_measure;
 use crate::bath::measure::{check_grid, relative_weight};
 use crate::dense::eigh;
 
@@ -336,7 +336,7 @@ pub fn fit_matrix_matsubara(
             if data.iter().all(|z| *z == Complex::ZERO) {
                 return Ok(None);
             }
-            measure_matsubara(beta, &data, grid).map(|(weights, _)| Some(weights))
+            matsubara_measure(beta, &data, grid).map(|(weights, _)| Some(weights))
         })
         .collect::<Result<_, _>>()?;
     let mut energies = Vec::new();

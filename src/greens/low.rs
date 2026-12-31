@@ -266,7 +266,7 @@ mod tests {
     /// enumeration and the dense spectrum may pick different vectors of a
     /// split level, and a single member of a level has no weight of
     /// transition of its own.
-    fn whole_levels(diag: &Diagonalized, kept: &[usize]) {
+    fn assert_whole_levels(diag: &Diagonalized, kept: &[usize]) {
         for (b, &k) in kept.iter().enumerate() {
             let evals = &diag.blocks()[b].evals;
             if k == 0 || k == evals.len() {
@@ -490,7 +490,7 @@ mod tests {
                 assert!((peak - 10.0 / PI).abs() < 1e-12);
                 let pole = terms.retarded(&[-1.0], 0.1).expect("retarded")[0];
                 assert!((pole - Complex::new(0.0, -10.0)).abs() < 1e-12);
-                assert!((green.n(ids[0]).expect("occupation") - 1.0).abs() < 1e-12);
+                assert!((green.occupation(ids[0]).expect("occupation") - 1.0).abs() < 1e-12);
             }
             assert!(distance(expected, &low.green, beta) < 1e-12);
         }
@@ -719,7 +719,7 @@ mod tests {
         assert!(low.capped && kept.iter().sum::<usize>() < total, "{kept:?}");
         let diag = diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default())
             .expect("diagonalized");
-        whole_levels(&diag, &kept);
+        assert_whole_levels(&diag, &kept);
         // Addition starts in an unmasked row. Removal starts in an
         // unmasked column and contributes only the omitted rows.
         let mut removals = 0;
@@ -760,7 +760,7 @@ mod tests {
         let kept = kept(&h, &space, &blocks, beta, &opts);
         let diag = diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default())
             .expect("diagonalized");
-        whole_levels(&diag, &kept);
+        assert_whole_levels(&diag, &kept);
         let expected = reference(&h, &space, &blocks, beta, &kept, &channels());
         let mut distances = Vec::new();
         for krylov in [2, 4, 6, krylov] {

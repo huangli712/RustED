@@ -432,7 +432,7 @@ mod tests {
                 ],
             ),
         ])
-        .normalize(&space);
+        .canonical_form(&space);
         (space, h)
     }
 

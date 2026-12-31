@@ -287,12 +287,12 @@ impl LehmannTerms {
             .collect::<Result<_, _>>()?;
         #[cfg(feature = "parallel")]
         let out: Vec<Complex> = map_indices(available_threads(), grid.len(), |k| {
-            self.transform(Complex::new(0.0, grid[k]))
+            self.imfreq_at(Complex::new(0.0, grid[k]))
         });
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = grid
             .iter()
-            .map(|&omega| self.transform(Complex::new(0.0, omega)))
+            .map(|&omega| self.imfreq_at(Complex::new(0.0, omega)))
             .collect();
         Ok(out)
     }
@@ -300,7 +300,7 @@ impl LehmannTerms {
     /// The sum of the poles at `z` of the transform of the imaginary-time
     /// function: the rows of a masked target eigenstate are left out, a
     /// source eigenstate met on the way keeps its weight.
-    fn transform(&self, z: Complex) -> Complex {
+    fn imfreq_at(&self, z: Complex) -> Complex {
         let mut sum = Complex::ZERO;
         for row in &self.rows {
             // a masked state is no origin of a trace
@@ -566,7 +566,7 @@ mod tests {
     use crate::greens::LehmannOpts;
     use crate::hilbert::FactorId;
 
-    use crate::greens::{green_moments, lehmann_single};
+    use crate::greens::{high_frequency_moments, lehmann_single};
     use crate::testing::{hubbard, lehmann, quarter_level, thermal};
 
     /// Assert two lists are equal bit by bit.
@@ -678,7 +678,8 @@ mod tests {
                 "n = {n}: {value} vs {expected}"
             );
         }
-        let mu = green_moments(&state, &h, FactorId::new(0), FactorId::new(0), 4).expect("moments");
+        let mu = high_frequency_moments(&state, &h, FactorId::new(0), FactorId::new(0), 4)
+            .expect("moments");
         for (k, &value) in mu.iter().enumerate() {
             let expected = if k.is_multiple_of(2) {
                 Complex::from((u * u / 4.0).powi((k / 2) as i32))
@@ -788,7 +789,7 @@ mod tests {
     /// ends with the masked weights, `0.8 / (omega + i eta - eps)`: the
     /// two are different objects.
     #[test]
-    fn the_single_level_after_truncation() {
+    fn the_truncated_level_keeps_its_transform() {
         let (beta, eta) = (3.0, 0.2);
         let (space, h, mode) = quarter_level(beta);
         let state = thermal(&h, &space, beta);

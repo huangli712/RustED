@@ -276,7 +276,7 @@ fn rms(distances: impl Iterator<Item = f64>, count: usize) -> f64 {
 /// positive, for data that are not finite and not empty and for data
 /// that are not a positive measure on the grid, `Error::NotConverged`
 /// when the active set method does not settle.
-pub(super) fn measure_matsubara(
+pub(super) fn matsubara_measure(
     beta: f64,
     delta: &[Complex],
     grid: &[f64],
@@ -320,7 +320,7 @@ pub(super) fn measure_matsubara(
 /// `beta` with one finite datum each, for data that are not a positive
 /// measure on the grid, and `Error::NotConverged` when the active set
 /// method does not settle.
-pub(super) fn measure_imtime(
+pub(super) fn imtime_measure(
     beta: f64,
     taus: &[f64],
     delta: &[f64],
@@ -406,7 +406,7 @@ fn fitted(weights: Vec<f64>, residual: f64) -> Result<(Vec<f64>, f64), Error> {
 /// that are not a positive measure on the grid, `Error::NotConverged`
 /// when the active set method does not settle.
 pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<ChainBath, Error> {
-    let (weights, residual) = measure_matsubara(beta, delta, grid)?;
+    let (weights, residual) = matsubara_measure(beta, delta, grid)?;
     Ok(chain_of_measure(grid, weights, residual))
 }
 
@@ -431,7 +431,7 @@ pub fn fit_imtime(
     delta: &[f64],
     grid: &[f64],
 ) -> Result<ChainBath, Error> {
-    let (weights, residual) = measure_imtime(beta, taus, delta, grid)?;
+    let (weights, residual) = imtime_measure(beta, taus, delta, grid)?;
     Ok(chain_of_measure(grid, weights, residual))
 }
 

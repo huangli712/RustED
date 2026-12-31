@@ -137,7 +137,8 @@ pub struct FloquetGreen {
 }
 
 impl FloquetGreen {
-    /// The micromotion of a mode: `None` for a mode not resolved.
+    /// The micromotion of a mode, `Error::InvalidInput` for a mode not
+    /// resolved.
     fn resolved(&self, a: usize) -> Result<&[DenseMat], Error> {
         self.micromotion
             .get(a)
@@ -152,7 +153,7 @@ impl FloquetGreen {
 
     /// The photon indices resolved, `n + photons` the index of the
     /// micromotion of `n`.
-    fn indices(&self) -> Vec<i64> {
+    fn photon_indices(&self) -> Vec<i64> {
         (-(self.photons as i64)..=(self.photons as i64)).collect()
     }
 
@@ -163,7 +164,7 @@ impl FloquetGreen {
     /// `(eps~_B - eps~_A) + n Omega`; the removal `c|A>`, reaching `B`,
     /// the kernel `m^{(n)}_{BA}(a) conj m^{(n)}_{BA'}(b)` at the pole
     /// `(eps~_A - eps~_B) + n Omega`.
-    fn poles(
+    fn pole_sum(
         &self,
         a: usize,
         b: usize,
@@ -284,7 +285,7 @@ impl FloquetGreen {
         const CALLER: &str = "FloquetGreen::spectral_function";
         check_frequencies(CALLER, omega)?;
         broadening.check(CALLER)?;
-        let poles = self.poles(a, b, &self.indices(), omega, |x| {
+        let poles = self.pole_sum(a, b, &self.photon_indices(), omega, |x| {
             Complex::from(broadening.profile(x))
         })?;
         Ok(poles.into_iter().map(|z| z.re).collect())
@@ -315,7 +316,7 @@ impl FloquetGreen {
         }
         check_frequencies(CALLER, omega)?;
         broadening.check(CALLER)?;
-        let poles = self.poles(a, b, &[n], omega, |x| Complex::from(broadening.profile(x)))?;
+        let poles = self.pole_sum(a, b, &[n], omega, |x| Complex::from(broadening.profile(x)))?;
         Ok(poles.into_iter().map(|z| z.re).collect())
     }
 
@@ -340,7 +341,7 @@ impl FloquetGreen {
         const CALLER: &str = "FloquetGreen::retarded";
         check_frequencies(CALLER, omega)?;
         check_eta(CALLER, eta)?;
-        self.poles(a, b, &self.indices(), omega, |x| {
+        self.pole_sum(a, b, &self.photon_indices(), omega, |x| {
             Complex::ONE / Complex::new(x, eta)
         })
     }

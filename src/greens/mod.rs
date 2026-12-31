@@ -37,5 +37,5 @@ pub use contour::contour_green;
 pub use floquet::floquet_green;
 pub use lehmann::lehmann_single;
 pub use low::lehmann_low;
-pub use moments::green_moments;
+pub use moments::high_frequency_moments;
 pub use twotime::evolve_greens;

@@ -240,7 +240,7 @@ impl SingleParticleGreen {
     /// # Errors
     /// Returns `Error::InvalidInput` for a mode that is not among the
     /// modes of the representation or without its computed channel.
-    pub fn n(&self, mode: FactorId) -> Result<f64, Error> {
+    pub fn occupation(&self, mode: FactorId) -> Result<f64, Error> {
         let a = self.modes.iter().position(|&m| m == mode).ok_or_else(|| {
             Error::InvalidInput(format!(
                 "SingleParticleGreen::n: the mode {} is not among the modes of the representation",
@@ -699,7 +699,7 @@ mod tests {
             .tau(0, 0, &[0.0, 0.5, 100.0, 199.5, beta])
             .expect("tau");
         assert!(g.iter().all(|z| z.is_finite()));
-        let n = state.n(a).expect("n");
+        let n = state.occupation(a).expect("n");
         assert!((g[0].re + 1.0 - n).abs() < 1e-12);
         assert!((g[4].re + n).abs() < 1e-12);
         assert!(lehmann.tau(0, 0, &[beta + 1.0]).is_err());
@@ -962,7 +962,7 @@ mod tests {
                 }
             }
         }
-        let occupation = state.n(modes[0]).expect("n");
+        let occupation = state.occupation(modes[0]).expect("n");
         for n in 0..=nt {
             let gap = (evo.expectation(0, n).expect("n") - Complex::from(occupation)).abs();
             assert!(gap < 1e-13, "n at {n}: {gap:.3e}");
@@ -1077,7 +1077,7 @@ mod tests {
         assert!(defect.abs_sqr() <= 1e-20);
         let defect = ret[0] + Complex::new(0.0, 1.0);
         assert!(defect.abs_sqr() <= 1e-20);
-        let occupation = state.n(a).expect("n");
+        let occupation = state.occupation(a).expect("n");
         assert!((les[0] - Complex::new(0.0, occupation)).abs() < 1e-14);
         assert!((ret[5] - (gtr[5] - les[5])).abs() < 1e-14);
     }
@@ -1085,7 +1085,7 @@ mod tests {
     /// The Hubbard dimer: ground-state energy and the sum rules
     /// `G(0^+) = -(1 - n)`, `G(beta) = -n` and `rho = -G(beta)`.
     #[test]
-    fn dimer_sum_rules() {
+    fn the_dimer_keeps_its_sum_rules() {
         let (u, t) = (1.0, 0.5);
         let (space, h) = hubbard(2, t, u, 0.0);
         let state = thermal(&h, &space, 8.0);
@@ -1093,7 +1093,7 @@ mod tests {
         assert!((state.energy_min() - e0).abs() < 1e-12);
         let a = space.storage_order()[0];
         let lehmann = lehmann_single(&state, diagonal(a)).expect("lehmann");
-        let n = state.n(a).expect("n");
+        let n = state.occupation(a).expect("n");
         let g = lehmann.tau(0, 0, &[0.0, 8.0]).expect("tau");
         assert!((g[0].re + 1.0 - n).abs() < 1e-14);
         assert!((g[1].re + n).abs() < 1e-14);
@@ -1297,7 +1297,7 @@ mod tests {
         )
         .expect("diag");
         let ts = ThermalState::new(diag, 1.0).expect("thermal");
-        assert_eq!(ts.n(modes[0]).expect("occupation"), 0.0);
+        assert_eq!(ts.occupation(modes[0]).expect("occupation"), 0.0);
         assert!(matches!(
             lehmann_single(&ts, diagonal(modes[0])),
             Err(Error::InvalidInput(_))
@@ -1496,7 +1496,7 @@ mod tests {
         let anti = lehmann.anticommutator(0, 0).expect("sum");
         assert!((anti.re - (1.0 - cut.omitted)).abs() < 1e-15, "{anti}");
         let g0 = lehmann.tau(0, 0, &[0.0]).expect("tau")[0];
-        let n = cut.state.n(mode).expect("n");
+        let n = cut.state.occupation(mode).expect("n");
         assert!((g0 + Complex::from(1.0 - n)).abs() <= cut.omitted * (1.0 + 1e-12));
     }
 
@@ -1591,8 +1591,8 @@ mod tests {
                         "({a}, {b}): {x} vs {y}"
                     );
                 }
-                let x = lehmann.n(first).expect("n");
-                let y = state.n(first).expect("n");
+                let x = lehmann.occupation(first).expect("n");
+                let y = state.occupation(first).expect("n");
                 assert!((x - y).abs() < 1e-13, "the mode {first:?}: {x} vs {y}");
             }
         }
@@ -1643,10 +1643,13 @@ mod tests {
         // the channel `(1, 1)` is missing: zero where the state holds `<n_1>`
         assert_eq!(found[3], Complex::ZERO);
         assert!(reference[3].re > 1e-3);
-        assert!((lehmann.n(ids[0]).expect("n") - reference[0].re).abs() < 1e-13);
-        assert!(matches!(lehmann.n(ids[1]), Err(Error::InvalidInput(_))));
+        assert!((lehmann.occupation(ids[0]).expect("n") - reference[0].re).abs() < 1e-13);
         assert!(matches!(
-            lehmann.n(FactorId::new(7)),
+            lehmann.occupation(ids[1]),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            lehmann.occupation(FactorId::new(7)),
             Err(Error::InvalidInput(_))
         ));
     }

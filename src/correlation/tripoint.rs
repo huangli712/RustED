@@ -452,8 +452,8 @@ mod tests {
         .expect("Space::new");
         let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(2))]);
         let blocks = [
-            BlockBasis::Fock(Sector::fermion_parity(&space, true).expect("even")),
-            BlockBasis::Fock(Sector::fermion_parity(&space, false).expect("odd")),
+            BlockBasis::Fock(Sector::from_fermion_parity(&space, true).expect("even")),
+            BlockBasis::Fock(Sector::from_fermion_parity(&space, false).expect("odd")),
         ];
         let diag =
             diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");

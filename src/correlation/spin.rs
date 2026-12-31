@@ -272,7 +272,7 @@ mod tests {
     /// `<S_1^z S_2^z> = - 1 / 3`, `<S_1^+ S_2^-> = - 2 / 3` and
     /// `<S_1 . S_2> = - 1`, the ground-state energy over `j`.
     #[test]
-    fn unequal_spins_at_zero_temperature() {
+    fn unequal_spins_form_a_doublet_ground_state() {
         let model = heisenberg_cluster(&Heisenberg {
             s2: vec![2, 1],
             bonds: vec![(0, 1, 2.0, 1.0)],

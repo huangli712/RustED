@@ -89,7 +89,7 @@ impl ConnectedTwoParticle {
     }
 
     /// The single-particle functions of the modes of the `channel`.
-    fn green(&self, channel: usize) -> Result<&SingleParticleGreen, Error> {
+    fn greens(&self, channel: usize) -> Result<&SingleParticleGreen, Error> {
         self.green.get(channel).ok_or_else(|| {
             Error::InvalidInput(format!(
                 "ConnectedTwoParticle: no channel {channel} of {}",
@@ -101,7 +101,7 @@ impl ConnectedTwoParticle {
     /// The positions of the modes of the `channel` among the modes of
     /// its single-particle functions, with these functions.
     fn positions(&self, channel: usize) -> Result<([usize; 4], &SingleParticleGreen), Error> {
-        let green = self.green(channel)?;
+        let green = self.greens(channel)?;
         let modes = green.modes();
         let position = |mode| {
             modes

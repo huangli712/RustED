@@ -25,7 +25,7 @@ use crate::thermal::ThermalState;
 /// # Errors
 /// Returns `Error::InvalidInput` if either mode is not a fermion,
 /// and the errors of `ThermalState::expectation`.
-pub fn green_moments(
+pub fn high_frequency_moments(
     state: &ThermalState,
     h: &Expr,
     a: FactorId,
@@ -33,8 +33,8 @@ pub fn green_moments(
     kmax: usize,
 ) -> Result<Vec<Complex>, Error> {
     let space = &state.diagonalized().space;
-    space.check_fermion(a, "green_moments")?;
-    space.check_fermion(b, "green_moments")?;
+    space.check_fermion(a, "high_frequency_moments")?;
+    space.check_fermion(b, "high_frequency_moments")?;
     let creation = Expr::new(Complex::ONE, vec![Elem::Create(b)]);
     powers(h, a, kmax, space)
         .iter()
@@ -48,7 +48,7 @@ fn powers(h: &Expr, a: FactorId, kmax: usize, space: &Space) -> Vec<Expr> {
     let mut out = Vec::with_capacity(kmax + 1);
     for _ in 0..=kmax {
         out.push(x.clone());
-        x = (product(&x, h) - product(h, &x)).normalize(space);
+        x = (product(&x, h) - product(h, &x)).canonical_form(space);
     }
     out
 }
@@ -88,10 +88,10 @@ mod tests {
         let state = thermal(&h, &space, 2.0);
         let (mode, invalid) = (FactorId::new(0), FactorId::new(99));
         for (a, b) in [(invalid, mode), (mode, invalid)] {
-            let error = green_moments(&state, &h, a, b, 0).expect_err("invalid mode");
+            let error = high_frequency_moments(&state, &h, a, b, 0).expect_err("invalid mode");
             assert_eq!(
                 error.to_string(),
-                "invalid input: green_moments: the mode 99 is not a fermion"
+                "invalid input: high_frequency_moments: the mode 99 is not a fermion"
             );
         }
     }

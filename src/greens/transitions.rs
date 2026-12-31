@@ -27,7 +27,7 @@ use crate::budget::EIGH_COPIES;
 use crate::assembly::jump_of;
 use crate::budget::{dense_bytes, uncountable};
 use crate::krylov::{peak_within, tridiagonalize_deflated};
-use crate::vector::project;
+use crate::vector::project_out;
 
 /// The entry point named in the errors of the low pairs.
 const CALLER: &str = "lehmann_low";
@@ -80,7 +80,7 @@ fn remainder_basis(
         return Ok(None);
     }
     let mut rest = image.to_vec();
-    project(&mut rest, kept);
+    project_out(&mut rest, kept);
     if slice_dotc(&rest, &rest).re <= LEFTOVER * slice_dotc(image, image).re {
         return Ok(None);
     }
