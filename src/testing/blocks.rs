@@ -18,6 +18,12 @@ use crate::hilbert::{Charge, Sector, Space};
 use crate::operators::Expr;
 
 use crate::testing::models::hubbard;
+use crate::testing::space::whole_sector;
+
+/// The one block of the whole `space`.
+pub(crate) fn whole_block(space: &Space) -> Vec<BlockBasis> {
+    vec![BlockBasis::Fock(whole_sector(space))]
+}
 
 /// The Fock blocks of the `sectors`.
 pub(crate) fn blocks(sectors: &[Sector]) -> Vec<BlockBasis> {
@@ -87,16 +93,18 @@ pub(crate) fn structured(blocks: Vec<BlockBasis>) -> Vec<BlockBasis> {
         .collect()
 }
 
-/// The sectors of 1 to 4 particles of the 6-site Hubbard chain: the
-/// blocks of 12, 66, 220 and 495 states.
-pub(crate) fn sharded_chain() -> (Space, Expr, Vec<BlockBasis>) {
-    let (space, h) = hubbard(6, 1.0, 4.0, 2.0);
-    let blocks: Vec<BlockBasis> = (1..=4)
+/// The sectors of 1 to `particles` particles of the Hubbard chain of
+/// `sites` sites: the block of `n` particles holds the `C(2 sites, n)`
+/// states.
+pub(crate) fn sharded_chain(sites: usize, particles: usize) -> (Space, Expr, Vec<BlockBasis>) {
+    let (space, h) = hubbard(sites, 1.0, 4.0, 2.0);
+    let blocks: Vec<BlockBasis> = (1..=particles)
         .map(|n| BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(n)]).expect("sector")))
         .collect();
+    let sizes: Vec<usize> = (1..=particles).map(|n| binomial(2 * sites, n)).collect();
     assert_eq!(
         blocks.iter().map(BlockBasis::len).collect::<Vec<_>>(),
-        [12, 66, 220, 495]
+        sizes
     );
     (space, h, blocks)
 }

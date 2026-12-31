@@ -7,6 +7,8 @@
 
 use fir::toml::{Table, Value};
 
+use fir::toml::parse;
+
 /// The value of the key `name` of the table of a fixture: a fixture
 /// without it is mistaken.
 pub(crate) fn entry<'a>(table: &'a Table, name: &str) -> &'a Value {
@@ -52,3 +54,39 @@ pub(crate) fn number(value: &Value) -> f64 {
 pub(crate) fn numbers(value: &Value) -> Vec<f64> {
     list(value).iter().map(number).collect()
 }
+
+/// The table of the `value`.
+pub(crate) fn table(value: &Value) -> &Table {
+    match value {
+        Value::Table(found) => found,
+        other => panic!("a table, not {}", other.type_name()),
+    }
+}
+
+/// The text of the `value`.
+pub(crate) fn text(value: &Value) -> &str {
+    match value {
+        Value::String(found) => found,
+        other => panic!("a text, not {}", other.type_name()),
+    }
+}
+
+/// The table of the fixture read as the `text`: a fixture that does
+/// not parse is mistaken.
+pub(crate) fn table_of(text: &str) -> Table {
+    parse(text).expect("the fixture parses")
+}
+
+/// The table of the fixture `name` of `tests/fixtures`: the text is
+/// embedded at the compile time, a fixture that does not parse is
+/// mistaken.
+macro_rules! fixture {
+    ($name:literal) => {
+        $crate::testing::table_of(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/",
+            $name
+        )))
+    };
+}
+pub(crate) use fixture;

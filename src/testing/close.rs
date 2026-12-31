@@ -8,9 +8,11 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use fir::linalg::{slice_dotc, slice_norm};
 use fir::math::max_abs_diff;
 use fir::testing::{is_close, is_close_complex, is_close_complex_slices, is_close_slices};
 
+use crate::dense::MatrixExt;
 use crate::krylov::{Eigenpairs, Product};
 
 /// Whether two matrices agree entry by entry.
@@ -206,6 +208,44 @@ pub(crate) fn assert_lowest(found: &Eigenpairs, expected: &[f64], matvec: &Produ
             "the reported residual {i}: {} against {residual}",
             found.residuals()[i]
         );
+    }
+}
+
+/// Assert what `assert_lowest` asserts and, besides, that every vector
+/// of the pairs found is of the unit norm and equals the dense one up
+/// to a phase: the modulus of their overlap within `1e-8` of `1`.
+pub(crate) fn assert_lowest_with_vectors(
+    found: &Eigenpairs,
+    expected: &[f64],
+    vectors: &[Vec<Complex>],
+    matvec: &Product,
+    tol: f64,
+) {
+    assert_lowest(found, expected, matvec, tol);
+    assert_eq!(vectors.len(), expected.len());
+    let found_vectors = (0..expected.len()).map(|i| found.eigenvector(i));
+    for (i, (v, reference)) in found_vectors.zip(vectors).enumerate() {
+        assert!(
+            (slice_norm(v) - 1.0).abs() < 1e-12,
+            "the norm of the vector {i}"
+        );
+        let overlap = slice_dotc(reference, v).abs();
+        assert!((overlap - 1.0).abs() < 1e-8, "the vector {i}: {overlap}");
+    }
+}
+
+/// Assert the columns of `m` are orthonormal: `m^dag m` is the
+/// identity within `tolerance`, entry by entry.
+pub(crate) fn assert_columns_orthonormal(m: &DenseMat, tolerance: f64) {
+    let product = m.adjoint().matmul(m);
+    for row in 0..product.nrows() {
+        for col in 0..product.ncols() {
+            let expected = f64::from(row == col);
+            assert!(
+                (product.get(row, col) - Complex::from(expected)).abs() < tolerance,
+                "the entry ({row}, {col}) of the Gram matrix"
+            );
+        }
     }
 }
 

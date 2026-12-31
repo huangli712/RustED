@@ -212,30 +212,12 @@ mod tests {
     use fir::math::{iomega, linspace, max_abs_diff};
 
     use crate::diagonalization::DiagonalizationOpts;
-    use crate::hilbert::{Factor, Space, Spin};
+    use crate::hilbert::Space;
     use crate::impurity::{BathMethod, FullSpectrumSolver};
     use crate::operators::Expr;
 
     use crate::diagonalization::diagonalize;
-
-    /// The space of one orbital, `up` then `down`, and its modes.
-    fn atom() -> (Space, Vec<FactorId>) {
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("Space::new");
-        let modes = vec![FactorId::new(0), FactorId::new(1)];
-        (space, modes)
-    }
+    use crate::testing::hubbard_site;
 
     /// The single impurity Anderson model with three bath levels per spin:
     /// eight modes and 256 states once the bath is built, `U = 4`, `mu = 2`,
@@ -252,7 +234,7 @@ mod tests {
         /// The model with `count` Matsubara points.
         fn new(count: usize) -> Self {
             let levels = [(-1.0, 0.5), (0.3, 0.8), (1.2, 0.4)];
-            let (space, modes) = atom();
+            let (space, modes) = hubbard_site();
             Model {
                 space,
                 modes,
@@ -310,7 +292,7 @@ mod tests {
     /// the two conjugate shifts on the retarded axis.
     #[test]
     fn complex_hopping_keeps_the_phase_of_the_retarded_spectrum() {
-        let (space, modes) = atom();
+        let (space, modes) = hubbard_site();
         let hop = Complex::new(0.0, 0.5);
         let input = ImpurityInput {
             space: &space,

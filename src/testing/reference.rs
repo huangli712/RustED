@@ -13,7 +13,7 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::rng::{Rng, Xorshift64};
 
-use fir::linalg::{random_hermitian_matrix, slice_dotc};
+use fir::linalg::{random_hermitian_matrix, slice_dotc, slice_norm};
 use fir::math::lorentzian;
 
 use crate::dense::MatrixExt;
@@ -27,6 +27,7 @@ use crate::xray::{RixsOpts, SpectralCurve2D};
 use crate::dense::eigh;
 use crate::greens::lehmann_single;
 use crate::testing::operators::{applied, column, eigen};
+use crate::testing::space::whole_sector;
 
 /// A random Hermitian matrix with entries in the unit square, real
 /// when `real`.
@@ -78,6 +79,113 @@ fn legendre(n: usize, x: f64) -> (f64, f64) {
 /// A vector of `n` random numbers of both parts in `[-0.5, 0.5)`.
 pub(crate) fn random(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
     (0..n).map(|_| rng.rand_complex(1.0)).collect()
+}
+
+/// A pseudo-random vector of `n` components in `[-0.5, 0.5)` and of
+/// the unit norm.
+pub(crate) fn random_unit(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
+    let mut v: Vec<Complex> = (0..n)
+        .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
+        .collect();
+    let factor = slice_norm(&v).recip();
+    for x in v.iter_mut() {
+        *x = x.scale(factor);
+    }
+    v
+}
+
+/// A block diagonal operator with an invariant subspace on the first
+/// `inside` coordinates whose eigenvalues lie at least `0.1` above the
+/// lowest one of the complement: the operator and that lowest one.
+pub(crate) fn block_diagonal(
+    inside: usize,
+    outside: usize,
+    rng: &mut Xorshift64,
+) -> (DenseMat, f64) {
+    let complement = hermitian(outside, false, rng);
+    let highest = eigh(&complement).expect("eigh").0[outside - 1];
+    let block = hermitian(inside, false, rng);
+    let lowest = eigh(&block).expect("eigh").0[0];
+    let shift = highest + 0.5 - lowest;
+    let dim = inside + outside;
+    let mut a = DenseMat::zeros(dim);
+    for r in 0..dim {
+        for c in 0..dim {
+            let value = if r < inside && c < inside {
+                block.get(r, c)
+                    + if r == c {
+                        Complex::from(shift)
+                    } else {
+                        Complex::ZERO
+                    }
+            } else if r >= inside && c >= inside {
+                complement.get(r - inside, c - inside)
+            } else {
+                Complex::ZERO
+            };
+            a.set(r, c, value);
+        }
+    }
+    (a, lowest + shift)
+}
+
+/// The largest entry of `a v - v diag(w)` and of `v^dag v - 1`: the
+/// defects of the eigendecomposition `a = v diag(w) v^dag`.
+pub(crate) fn defects(a: &DenseMat, w: &[f64], v: &DenseMat) -> (f64, f64) {
+    let n = a.nrows();
+    let av = a.matmul(v);
+    let mut residual = 0.0f64;
+    for (j, &wj) in w.iter().enumerate() {
+        for i in 0..n {
+            residual = residual.max((av.get(i, j) - v.get(i, j).scale(wj)).abs());
+        }
+    }
+    let gram = v.adjoint().matmul(v);
+    let mut unitary = 0.0f64;
+    for i in 0..n {
+        for j in 0..n {
+            let want = if i == j { Complex::ONE } else { Complex::ZERO };
+            unitary = unitary.max((gram.get(i, j) - want).abs());
+        }
+    }
+    (residual, unitary)
+}
+
+/// The matrix of the Floquet Hamiltonian of the drive
+/// `h0 + e^{i om t} plus + e^{-i om t} minus` in its Sambe space,
+/// truncated to `photons` components on either side: the component
+/// `k` of the rows and the columns, the diagonal shifted by
+/// `(k - photons) om`.
+pub(crate) fn sambe_matrix(
+    h0: &DenseMat,
+    plus: &DenseMat,
+    minus: &DenseMat,
+    ohm: f64,
+    photons: usize,
+) -> DenseMat {
+    let dim = h0.nrows();
+    let count = 2 * photons + 1;
+    let mut hf = DenseMat::zeros(dim * count);
+    for k in 0..count {
+        let n = k as f64 - photons as f64;
+        for a in 0..dim {
+            for b in 0..dim {
+                let shift = if a == b {
+                    Complex::from(n * ohm)
+                } else {
+                    Complex::ZERO
+                };
+                hf.set(k * dim + a, k * dim + b, h0.get(a, b) + shift);
+                if k + 1 < count {
+                    hf.set((k + 1) * dim + a, k * dim + b, plus.get(a, b));
+                }
+                if k > 0 {
+                    hf.set((k - 1) * dim + a, k * dim + b, minus.get(a, b));
+                }
+            }
+        }
+    }
+    hf
 }
 
 /// The explicit Lehmann sum `sum_n p_n sum_m <n|b|m><m|a|n>
@@ -164,7 +272,7 @@ pub(crate) fn ordered_diagonal(
     times: &[f64],
     last: &Expr,
 ) -> (Vec<f64>, Vec<Complex>) {
-    let whole = Sector::new(space, &[]).expect("sector");
+    let whole = whole_sector(space);
     let dense = |op: &Expr| op.assemble(space, &whole, &whole, 0.0).expect("block");
     let (evals, vectors) = eigh(&dense(h)).expect("eigh");
     let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);

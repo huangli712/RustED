@@ -123,9 +123,22 @@ pub(crate) fn splus(site: usize) -> Expr {
     Expr::new(Complex::ONE, vec![Elem::Splus(FactorId::new(site))])
 }
 
+/// `S^-` of the site `site`.
+pub(crate) fn sminus(site: usize) -> Expr {
+    Expr::new(Complex::ONE, vec![Elem::Sminus(FactorId::new(site))])
+}
+
 /// `S^z` of the site `site`.
 pub(crate) fn sz(site: usize) -> Expr {
     Expr::new(Complex::ONE, vec![Elem::Sz(FactorId::new(site))])
+}
+
+/// `S^z_i S^z_j` between the sites `i` and `j`.
+pub(crate) fn sz_pair(i: usize, j: usize) -> Expr {
+    Expr::new(
+        Complex::ONE,
+        vec![Elem::Sz(FactorId::new(i)), Elem::Sz(FactorId::new(j))],
+    )
 }
 
 /// `S^x` of the spin `site`: half the sum of the raising and the
@@ -171,6 +184,20 @@ pub(crate) fn diagonal_of(a: &DenseMat) -> Vec<f64> {
     (0..a.nrows()).map(|r| a.get(r, r).re).collect()
 }
 
+/// The `n_eigen` lowest eigenpairs of the dense matrix `a`: the
+/// eigenvalues and their vectors.
+pub(crate) fn dense_lowest_with_vectors(
+    a: &DenseMat,
+    n_eigen: usize,
+) -> (Vec<f64>, Vec<Vec<Complex>>) {
+    let (w, v) = eigh(a).expect("eigh");
+    let eigenvalues: Vec<f64> = w.iter().take(n_eigen).copied().collect();
+    let eigenvectors: Vec<Vec<Complex>> = (0..n_eigen)
+        .map(|i| (0..a.nrows()).map(|r| v.get(r, i)).collect())
+        .collect();
+    (eigenvalues, eigenvectors)
+}
+
 /// The `n_eigen` lowest eigenvalues of the dense matrix `a`.
 pub(crate) fn dense_lowest(a: &DenseMat, n_eigen: usize) -> Vec<f64> {
     eigh(a).expect("eigh").0[..n_eigen].to_vec()
@@ -210,6 +237,13 @@ pub(crate) fn number_operator(coef: f64, a: usize) -> Expr {
     )])
 }
 
+/// The Zeeman term `- field (n_up - n_down) / 2` of a site in the
+/// field `field` on its spin.
+pub(crate) fn zeeman(field: f64, up: FactorId, down: FactorId) -> Expr {
+    Expr::new(Complex::from(-field / 2.0), vec![Elem::Number(up)])
+        + Expr::new(Complex::from(field / 2.0), vec![Elem::Number(down)])
+}
+
 /// `coef` times the sum of the number operators of `modes`.
 pub(crate) fn number_sum(coef: f64, modes: &[FactorId]) -> Expr {
     Expr::from_terms(
@@ -235,7 +269,6 @@ pub(crate) fn pair(coef: f64, a: usize, b: usize) -> Expr {
 /// the blocks of a three-site Hubbard cluster: single ladder
 /// operators, a number, their products and a sum reaching two blocks.
 pub(crate) fn sample_operators() -> [Expr; 6] {
-    let one = |elem: Elem| Expr::new(Complex::ONE, vec![elem]);
     [
         one(Elem::Annihilate(FactorId::new(1))),
         one(Elem::Create(FactorId::new(4))),
@@ -304,6 +337,11 @@ pub(crate) fn c(mode: usize) -> Expr {
 /// The creation operator of the mode.
 pub(crate) fn cd(mode: usize) -> Expr {
     Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
+}
+
+/// The expression of the single operator `elem`.
+pub(crate) fn one(elem: Elem) -> Expr {
+    Expr::new(Complex::ONE, vec![elem])
 }
 
 /// The eigenstates of the Hamiltonian on the Fock `sector`.

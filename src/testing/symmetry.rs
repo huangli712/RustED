@@ -11,20 +11,26 @@
 use fir::complex::Complex;
 
 use crate::blocks::{Parity, ParityBasis};
-use crate::hilbert::{FactorId, Sector, Spin};
+use crate::hilbert::{Charge, FactorId, Sector, Space, Spin};
 use crate::models::{Lattice, Model};
 use crate::operators::Expr;
 use crate::symmetry::SymmetrySpec;
 
 use crate::symmetry::{particle_hole, spin_inversion};
 
+/// The spin-up and spin-down modes of every site of the `model` of
+/// `sites` sites.
+pub(crate) fn pairs_of(model: &Model, sites: usize) -> Vec<(FactorId, FactorId)> {
+    (0..sites)
+        .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
+        .collect()
+}
+
 /// The symmetries of the Hubbard `model` of `sites` sites: the spin
 /// inversion of its pairs, the pairs of `S^2`, the translation by one
 /// site and the reflection.
 pub(crate) fn ring_symmetries(model: &Model, sites: usize) -> SymmetrySpec {
-    let pairs: Vec<(FactorId, FactorId)> = (0..sites)
-        .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
-        .collect();
+    let pairs = pairs_of(model, sites);
     let rotation: Vec<FactorId> = (0..sites)
         .flat_map(|i| {
             let next = (i + 1) % sites;
@@ -111,4 +117,14 @@ pub(crate) fn images(sector: &Sector, parity: Parity) -> ParityBasis {
         sector,
     )
     .expect("images")
+}
+
+/// The sectors of the `space` of a fixed twice the `S^z`, the ones
+/// without a state left out, ascending in the charge.
+pub(crate) fn sectors_of_sz(space: &Space) -> Vec<Sector> {
+    (-64..=64)
+        .map(Charge::Sz2)
+        .filter_map(|charge| Sector::new(space, &[charge]).ok())
+        .filter(|sector| !sector.is_empty())
+        .collect()
 }

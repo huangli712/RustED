@@ -24,10 +24,11 @@ use crate::thermal::ThermalState;
 use crate::dense::eigh;
 use crate::diagonalization::diagonalize;
 use crate::testing::actions::action_within;
-use crate::testing::blocks::fock_blocks;
+use crate::testing::blocks::{fock_blocks, whole_block};
 use crate::testing::models::atom;
 use crate::testing::operators::{column, eigen};
 use crate::testing::reference::hermitian;
+use crate::testing::space::whole_sector;
 
 /// The blocks `blocks` with zero eigenvalues and random eigenvectors
 /// holding exact zeros.
@@ -54,16 +55,23 @@ pub(crate) fn random_eigenbases(
     Diagonalized::from_blocks(space.clone(), blocks)
 }
 
-/// Diagonalize `h` on the particle-number blocks and thermalize it.
+/// Diagonalize `h` on the Fock blocks by the number of fermions and
+/// thermalize it.
 pub(crate) fn thermal(h: &Expr, space: &Space, beta: f64) -> ThermalState {
-    let diag = diagonalize(
-        h,
-        space,
-        &fock_blocks(space),
-        &DiagonalizationOpts::default(),
-    )
-    .expect("diagonalize");
-    ThermalState::new(diag, beta).expect("thermal state")
+    thermal_on(h, space, &fock_blocks(space), beta)
+}
+
+/// The thermal state of `h` on the `blocks` at the inverse temperature
+/// `beta`.
+pub(crate) fn thermal_on(
+    h: &Expr,
+    space: &Space,
+    blocks: &[BlockBasis],
+    beta: f64,
+) -> ThermalState {
+    let diagonalized =
+        diagonalize(h, space, blocks, &DiagonalizationOpts::default()).expect("diagonalized");
+    ThermalState::new(diagonalized, beta).expect("thermal")
 }
 
 /// The positions of the blocks the shard `index` of `count` holds in
@@ -155,13 +163,19 @@ pub(crate) fn ground_states(
 /// The sorted eigenvalues of the Hamiltonian of the `model` on the
 /// `blocks`.
 pub(crate) fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
-    let diagonalized: Diagonalized = diagonalize(
-        &model.hamiltonian,
-        &model.space,
-        blocks,
-        &DiagonalizationOpts::default(),
-    )
-    .expect("diagonalize");
+    spectrum_of(&model.hamiltonian, &model.space, blocks)
+}
+
+/// The sorted eigenvalues of `h` on the `blocks`, the blocks without a
+/// state left out.
+pub(crate) fn spectrum_of(h: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<f64> {
+    let held: Vec<BlockBasis> = blocks
+        .iter()
+        .filter(|block| !block.is_empty())
+        .cloned()
+        .collect();
+    let diagonalized: Diagonalized =
+        diagonalize(h, space, &held, &DiagonalizationOpts::default()).expect("diagonalize");
     let mut all: Vec<f64> = diagonalized
         .blocks()
         .iter()
@@ -174,8 +188,7 @@ pub(crate) fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
 /// The sorted eigenvalues of the Hamiltonian of the `model` on its
 /// whole space, as one Fock block.
 pub(crate) fn whole_spectrum(model: &Model) -> Vec<f64> {
-    let sector = Sector::new(&model.space, &[]).expect("sector");
-    spectrum(model, &[BlockBasis::Fock(sector)])
+    spectrum(model, &whole_block(&model.space))
 }
 
 /// The dense Hamiltonian of the model on the sector of the charges.
@@ -204,9 +217,17 @@ pub(crate) fn table_bytes(expr: &Expr, space: &Space, sector: &Sector) -> usize 
         .bytes()
 }
 
+/// The bytes of the compiled adjoint of `expr` on the `sector`: the
+/// rows path with the table refused, the smallest representation.
+pub(crate) fn rows_bytes(expr: &Expr, space: &Space, sector: &Sector) -> usize {
+    action_within(space, expr, sector, false, usize::MAX, usize::MAX, false)
+        .expect("rows")
+        .bytes()
+}
+
 /// The matrix of the expression on the whole `space`.
 pub(crate) fn whole_matrix(expr: &Expr, space: &Space) -> DenseMat {
-    let all = Sector::new(space, &[]).expect("sector");
+    let all = whole_sector(space);
     expr.assemble(space, &all, &all, 0.0).expect("assemble")
 }
 

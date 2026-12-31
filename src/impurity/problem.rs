@@ -152,13 +152,13 @@ mod tests {
     use fir::math::linspace;
 
     use crate::diagonalization::DiagonalizationOpts;
-    use crate::hilbert::Sector;
+
     use crate::impurity::BathMethod;
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::symmetry::conserved_blocks;
-    use crate::testing::hubbard_site;
+    use crate::testing::{hubbard_site, whole_sector};
 
     /// Whether a mode has a bath is read off the data its bath is fitted
     /// to: on the imaginary-time axis a mode whose Matsubara data vanish
@@ -301,7 +301,7 @@ mod tests {
             .flat_map(|block| block.evals.iter().copied())
             .collect();
         found.sort_by(f64::total_cmp);
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let dense = h.assemble(&space, &all, &all, 0.0).expect("dense");
         let (whole, _) = eigh(&dense).expect("eigh");
         for (mine, theirs) in found.iter().zip(&whole) {

@@ -23,7 +23,7 @@ use crate::dense::{eigh, with_spin};
 use crate::diagonalization::diagonalize;
 use crate::models::{heisenberg_cluster, hubbard_chain, hubbard_cluster, hubbard_lattice};
 use crate::operators::hermitian_pair;
-use crate::testing::operators::number_operator;
+use crate::testing::operators::{number_operator, pair};
 use crate::testing::space::{fermions, modes};
 
 /// Two valence levels `v1`, `v2` over a core level `c` after a quench:
@@ -74,6 +74,16 @@ pub(crate) fn hubbard(n_sites: usize, t: f64, u: f64, mu: f64) -> (Space, Expr) 
     (model.space, model.hamiltonian)
 }
 
+/// The ring of two Hubbard sites of the references of the X-ray
+/// spectra: the hopping `1` on each of its two bonds, the interaction
+/// `u` and `mu = 0`; the space, the Hamiltonian and the modes
+/// `2 j + s`.
+pub(crate) fn two_site_ring(u: f64) -> (Space, Expr, Vec<FactorId>) {
+    let model = hubbard_ring(2, 1.0, u, 0.0);
+    let modes = (0..4).map(FactorId::new).collect();
+    (model.space, model.hamiltonian, modes)
+}
+
 /// A single fermionic level with `e^{-beta eps} = 1 / 4` at the inverse
 /// temperature `beta`: its space, Hamiltonian and mode.
 pub(crate) fn quarter_level(beta: f64) -> (Space, Expr, FactorId) {
@@ -101,6 +111,20 @@ pub(crate) fn atom(u: f64, mu: f64) -> (Space, Expr, FactorId, FactorId) {
     let model = hubbard_chain(1, 0.0, u, mu).expect("atom");
     let (up, down) = (model.mode(0, Spin::Up), model.mode(0, Spin::Down));
     (model.space, model.hamiltonian, up, down)
+}
+
+/// The Hubbard atom over a core shell: the valence orbital `(0, 1)`
+/// and the core orbital `(2, 3)`, the spins up and down, the
+/// repulsion `u` of the valence orbital at the chemical potential
+/// `mu`, the core level at `-5`: its space and Hamiltonian.
+pub(crate) fn core_shell_atom(u: f64, mu: f64) -> (Space, Expr) {
+    let space = fermions(4);
+    let h = pair(u, 0, 1)
+        + number_operator(-mu, 0)
+        + number_operator(-mu, 1)
+        + number_operator(-5.0, 2)
+        + number_operator(-5.0, 3);
+    (space, h)
 }
 
 /// The two coherent valence levels: `v1` at `-1`, `v2` at `-0.4`, the
