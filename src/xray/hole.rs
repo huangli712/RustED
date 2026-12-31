@@ -314,7 +314,7 @@ mod tests {
     use crate::budget::DENSE_BUDGET;
 
     use crate::diagonalization::diagonalize;
-    use crate::testing::{fermions, number_operator};
+    use crate::testing::{fermions, number_operator, whole_sector};
 
     /// A Krylov basis of a hole block that does not fit the budget of the
     /// Lanczos options is refused before anything is built: the path goes
@@ -329,7 +329,7 @@ mod tests {
         let product = Csr::from_entries(dim, dim, Vec::new());
         // the spectrum of the initial states is not asked of on the way
         let small = fermions(1);
-        let block = BlockBasis::Fock(Sector::new(&small, &[]).expect("sector"));
+        let block = BlockBasis::Fock(whole_sector(&small));
         let first = diagonalize(
             &number_operator(1.0, 0),
             &small,

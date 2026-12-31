@@ -25,6 +25,19 @@ thread_local! {
     pub(super) static DISPATCHED: RefCell<Vec<(BasisStorage, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The blocks whose samples were started since the last `forget`, in
+/// order, for the tests.
+#[cfg(test)]
+pub(super) fn dispatched() -> Vec<(BasisStorage, usize)> {
+    DISPATCHED.with(|dispatched| dispatched.borrow().clone())
+}
+
+/// Forget the blocks whose samples were started, for the tests.
+#[cfg(test)]
+pub(super) fn forget() {
+    DISPATCHED.with(|dispatched| dispatched.borrow_mut().clear());
+}
+
 /// The way a call is run: within the `limits` of the whole call, with
 /// the transition-table representation refused when `table` is false.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

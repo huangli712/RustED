@@ -255,12 +255,12 @@ mod tests {
     use crate::blocks::BlockBasis;
 
     use crate::budget::DENSE_BUDGET;
-    use crate::thermal::ftlm::call::DISPATCHED;
 
     use crate::dense::eigh;
     use crate::testing::{
         assert_close_loosely, fock_blocks, hermitian_action, hubbard, table_bytes,
     };
+    use crate::thermal::ftlm::call::{dispatched, forget};
 
     /// The tail is the dense mass above the thresholds: exact with the
     /// unit basis vectors, within four standard errors with random starts
@@ -360,17 +360,6 @@ mod tests {
             "{}",
             short.mean
         );
-    }
-
-    /// The path and the number of samples at a time of every block whose
-    /// samples were started since the last `forget`.
-    fn dispatched() -> Vec<(BasisStorage, usize)> {
-        DISPATCHED.with(|dispatched| dispatched.borrow().clone())
-    }
-
-    /// Forget the blocks dispatched so far.
-    fn forget() {
-        DISPATCHED.with(|dispatched| dispatched.borrow_mut().clear());
     }
 
     /// The memory planner reduces and releases every block: with the total limit

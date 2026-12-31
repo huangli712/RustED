@@ -186,7 +186,7 @@ mod tests {
 
     use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
-    use crate::testing::number_operator;
+    use crate::testing::{excitation, number_operator};
     use crate::xray::lines::thermal_lines;
     use crate::xray::xas;
 
@@ -203,17 +203,6 @@ mod tests {
     /// The coupling of the plan: `g = 0.4`.
     fn coupling() -> f64 {
         0.4_f64.sqrt() * OMEGA0
-    }
-
-    /// `c_a^dag c_b`.
-    fn excitation(a: usize, b: usize) -> Expr {
-        Expr::new(
-            Complex::ONE,
-            vec![
-                Elem::Create(FactorId::new(a)),
-                Elem::Annihilate(FactorId::new(b)),
-            ],
-        )
     }
 
     /// The space of the eight spin orbitals of the ion, with a boson of

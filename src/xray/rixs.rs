@@ -453,8 +453,8 @@ mod tests {
     };
 
     use crate::testing::{
-        absorption, blocks, close_within_peak, coherent_levels, dense_rixs, diagonal, excitation,
-        fermions, ion, number_operator, pair, reals_close,
+        absorption, blocks, close_within_peak, coherent_levels, core_shell_atom, dense_rixs,
+        diagonal, excitation, fermions, ion, number_operator, reals_close,
     };
 
     /// Whether every intensity of `found` is its `expected` one within
@@ -469,19 +469,6 @@ mod tests {
                 .iter()
                 .zip(&expected.intensity)
                 .all(|(a, b)| reals_close(a, b, tolerance))
-    }
-
-    /// The Hubbard atom over a core shell: the valence orbital `(0, 1)`
-    /// and the core orbital `(2, 3)`, the spins up and down, the core
-    /// level at `-5`.
-    fn atom(u: f64, mu: f64) -> (Space, Expr) {
-        let space = fermions(4);
-        let h = pair(u, 0, 1)
-            + number_operator(-mu, 0)
-            + number_operator(-mu, 1)
-            + number_operator(-5.0, 2)
-            + number_operator(-5.0, 3);
-        (space, h)
     }
 
     /// The states without a core hole: the valence orbital empty, singly
@@ -549,7 +536,7 @@ mod tests {
     /// hole, the absorption and four complex components in that
     /// eigenbasis, the pair first.
     fn coherent_atom() -> (Diagonalized, Diagonalized, Expr, Vec<Complex>) {
-        let (space, h) = atom(4.0, 0.7);
+        let (space, h) = core_shell_atom(4.0, 0.7);
         let opts = DiagonalizationOpts::default();
         let first = diagonalize(&h, &space, &blocks(&[ground(&space)]), &opts).expect("initial");
         let hole = diagonalize(&h, &space, &blocks(&[excited(&space)]), &opts).expect("hole");
@@ -994,7 +981,7 @@ mod tests {
     /// spectrum of the Fock blocks.
     #[test]
     fn a_turned_basis_of_a_degenerate_subspace_leaves_the_spectrum() {
-        let (space, h) = atom(4.0, 0.7);
+        let (space, h) = core_shell_atom(4.0, 0.7);
         let single = Sector::from_states(&space, vec![0b1101, 0b1110]).expect("sector");
         let opts = DiagonalizationOpts::default();
         let fock = |sector: Vec<State>| {
@@ -1103,7 +1090,7 @@ mod tests {
     /// matrices, for a Lorentzian and for a Gaussian line.
     #[test]
     fn the_hubbard_atom_agrees_with_the_dense_sum() {
-        let (space, h) = atom(4.0, 0.7);
+        let (space, h) = core_shell_atom(4.0, 0.7);
         let (ground, excited) = (ground(&space), excited(&space));
         let opts = DiagonalizationOpts::default();
         let initial = ThermalState::new(
@@ -1131,7 +1118,7 @@ mod tests {
     /// is lost unless the amplitudes are summed over the blocks.
     #[test]
     fn the_transient_spectrum_with_a_hole_in_several_blocks_is_the_dense_sum() {
-        let (space, h) = atom(4.0, 0.7);
+        let (space, h) = core_shell_atom(4.0, 0.7);
         let (ground, excited) = (ground(&space), excited(&space));
         let opts = DiagonalizationOpts::default();
         let first = diagonalize(&h, &space, &blocks(from_ref(&ground)), &opts).expect("initial");
@@ -1303,7 +1290,7 @@ mod tests {
     /// complete, the elastic channel is kept and the cutoff is zero.
     #[test]
     fn the_loss_integral_is_the_norm_of_the_scattered_state() {
-        let (space, h) = atom(4.0, 0.7);
+        let (space, h) = core_shell_atom(4.0, 0.7);
         let (ground, excited) = (ground(&space), excited(&space));
         // one block per occupation of the valence orbital, the final
         // states complete

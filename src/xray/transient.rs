@@ -246,14 +246,14 @@ mod tests {
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{FactorId, Sector, Space};
     use crate::lineshape::Broadening;
-    use crate::models::{Hopping, Lattice};
+
     use crate::operators::{Elem, Expr};
     use crate::realtime::{SpectralQuench, StateEvolutionOpts};
     use crate::xray::XpsOpts;
 
     use crate::diagonalization::diagonalize;
-    use crate::models::hubbard_lattice;
     use crate::realtime::evolve_quench;
+    use crate::testing::two_site_ring;
     use crate::xray::xps_transient;
 
     /// The largest distance of two matrices of the same shape.
@@ -272,15 +272,8 @@ mod tests {
     /// `U = 4` before and `U = 2` after: the space, the two Hamiltonians
     /// and the modes `2 j + s`.
     fn ring() -> (Space, Expr, Expr, Vec<FactorId>) {
-        let lattice = Lattice::chain(2, true).expect("lattice");
-        let hopping = Hopping {
-            t: vec![1.0],
-            flux: 0.0,
-        };
-        let before = hubbard_lattice(&lattice, &hopping, &[4.0, 4.0], 0.0).expect("model");
-        let after = hubbard_lattice(&lattice, &hopping, &[2.0, 2.0], 0.0).expect("model");
-        let modes = (0..4).map(FactorId::new).collect();
-        (before.space, before.hamiltonian, after.hamiltonian, modes)
+        let (space, before, modes) = two_site_ring(4.0);
+        (space, before, two_site_ring(2.0).1, modes)
     }
 
     /// A state `evolve_quench` records, made a transient state on the

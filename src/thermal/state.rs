@@ -359,7 +359,7 @@ mod tests {
         against_replay, assert_close_within, assert_lowest_eigenvalues, atom, dense_spectrum,
         distinct, fock_blocks, hermitian, hubbard, hubbard_ring, kept, mixed_blocks, modes,
         multiplets_of, quarter_level, replay, ring_particle_hole, ring_symmetries,
-        ring_translation, spectra, structured, thermal, total_number,
+        ring_translation, spectra, structured, thermal, total_number, whole_sector,
     };
 
     /// The closed forms of the Hubbard atom `(u, mu)` at `beta`:
@@ -556,7 +556,7 @@ mod tests {
         let space = modes(1).0;
         let mode = FactorId::new(0);
         let h = Expr::new(Complex::ONE, vec![Elem::Number(mode)]);
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let occupied =
             Projection::new(sector, DenseMat::from_real(2, 1, &[0.0, 1.0])).expect("projection");
         let diag = dense_spectrum(&h, &space, &BlockBasis::Projected(occupied));
@@ -573,7 +573,7 @@ mod tests {
     fn projected_density_keeps_the_complex_coherence() {
         let space = modes(2).0;
         let modes = [FactorId::new(0), FactorId::new(1)];
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let mut column = DenseMat::zeros_shape(4, 1);
         let scale = FRAC_1_SQRT_2;
         column.set(1, 0, Complex::from(scale));
@@ -643,7 +643,7 @@ mod tests {
      {
         let mut rng = Xorshift64::new(21);
         let (space, h) = hubbard(2, 0.5, 1.0, 0.5);
-        let all = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let all = BlockBasis::Fock(whole_sector(&space));
         let n = all.len();
         let diag =
             diagonalize(&h, &space, from_ref(&all), &DiagonalizationOpts::default()).expect("diag");

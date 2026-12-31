@@ -191,7 +191,8 @@ mod tests {
     use crate::sampling::uniform_or_basis_start;
     use crate::symmetry::build_blocks;
     use crate::testing::{
-        assert_close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
+        applied, assert_close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries,
+        total_number,
     };
     use crate::thermal::ftlm::contribution::contribute;
     use crate::thermal::ftlm::trace::ftlm;
@@ -217,21 +218,12 @@ mod tests {
         }
         v.matmul(&middle).matmul(&v.adjoint())
     }
-    /// `a x`.
-    fn apply(a: &DenseMat, x: &[Complex]) -> Vec<Complex> {
-        (0..a.nrows())
-            .map(|i| {
-                x.iter()
-                    .enumerate()
-                    .map(|(j, &xj)| a.get(i, j) * xj)
-                    .sum::<Complex>()
-            })
-            .collect()
-    }
-
     /// `<x| a |y>`.
     fn between(a: &DenseMat, x: &[Complex], y: &[Complex]) -> Complex {
-        x.iter().zip(apply(a, y)).map(|(x, ax)| x.conj() * ax).sum()
+        x.iter()
+            .zip(applied(a, y))
+            .map(|(x, ax)| x.conj() * ax)
+            .sum()
     }
 
     /// Random starts with a complete Krylov space give the dense sums
@@ -282,7 +274,7 @@ mod tests {
                     a += gain * between(&first, &r, &r).re;
                     b += gain * between(&second, &r, &r).re;
                     // `<r| O e^{-beta H} |r> = <O r| e^{-beta H} r>`
-                    let image = apply(&observable, &r);
+                    let image = applied(&observable, &r);
                     o += gain * between(&exponential, &image, &r).re;
                 }
             }

@@ -161,14 +161,15 @@ mod tests {
     use crate::krylov::ResolventOpts;
     use crate::lineshape::Broadening;
     use crate::operators::{Elem, Term};
-    use crate::thermal::ThermalState;
     use crate::xray::{
         CoreHolePhonon, LineWidth, RixsOpts, TransientState, TransitionKind, ValenceShell, XasOpts,
     };
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::testing::{close_within_peak, dense_rixs, number_operator, pair};
+    use crate::testing::{
+        absorption, close_within_peak, dense_rixs, fermions, number_operator, pair, thermal_on,
+    };
     use crate::xray::{
         rixs, rixs_lanczos, rixs_transient, xas, xas_lanczos, xas_transient, xas_vibronic,
     };
@@ -190,15 +191,7 @@ mod tests {
 
     /// A space of `n` fermionic modes on one site, `orbital` the index.
     fn space(n: usize) -> (Space, Vec<FactorId>) {
-        let ids: Vec<FactorId> = (0..n).map(FactorId::new).collect();
-        let factors = (0..n)
-            .map(|orbital| Factor::Fermion {
-                site: 0,
-                orbital,
-                spin: Spin::Up,
-            })
-            .collect();
-        (Space::new(factors).expect("Space::new"), ids)
+        (fermions(n), (0..n).map(FactorId::new).collect())
     }
 
     /// `t c_a^dag c_b + t c_b^dag c_a`.
@@ -266,24 +259,6 @@ mod tests {
             ));
         }
         Expr::from_terms(terms)
-    }
-
-    /// The absorption of the valence level over the core level,
-    /// `c_v^dag c_c` for each spin.
-    fn absorption() -> Expr {
-        Expr::from_terms(
-            (0..2)
-                .map(|s| {
-                    Term::new(
-                        Complex::ONE,
-                        vec![
-                            Elem::Create(FactorId::new(s)),
-                            Elem::Annihilate(FactorId::new(s + 2)),
-                        ],
-                    )
-                })
-                .collect(),
-        )
     }
 
     /// The space of the ion with a boson of the occupations `0..=n_max`
@@ -363,16 +338,6 @@ mod tests {
             Sector::from_sorted(space, filled),
             Sector::from_sorted(space, one_hole),
         )
-    }
-
-    /// The thermal state of `h` on the `blocks` at the inverse
-    /// temperature `beta`.
-    fn thermal(h: &Expr, space: &Space, blocks: &[BlockBasis], beta: f64) -> ThermalState {
-        ThermalState::new(
-            diagonalize(h, space, blocks, &DiagonalizationOpts::default()).expect("diagonalized"),
-            beta,
-        )
-        .expect("thermal")
     }
 
     /// The options of a RIXS spectrum of the ion: the incident energies
@@ -614,7 +579,7 @@ mod tests {
         let (space, h, transition) = phonon(12, m);
         let d = absorption();
         let (first, holes) = blocks_of(&space, &h, &transition);
-        let initial = thermal(&h, &space, &first, COLD);
+        let initial = thermal_on(&h, &space, &first, COLD);
         let hole =
             diagonalize(&h, &space, &holes, &DiagonalizationOpts::default()).expect("diagonalized");
         let opts = XasOpts {
@@ -627,7 +592,7 @@ mod tests {
         let found = xas(&initial, &hole, &d, &opts).expect("xas");
         // the states of three fermions split by the core shell
         let (filled, one_hole) = split(&space);
-        let explicit = thermal(&h, &space, &[BlockBasis::Fock(filled)], COLD);
+        let explicit = thermal_on(&h, &space, &[BlockBasis::Fock(filled)], COLD);
         let hole_explicit = diagonalize(
             &h,
             &space,
@@ -648,7 +613,7 @@ mod tests {
             Sector::from_occupations(&bare, &[(valence, 2), (core, 1)]).expect("sector"),
         );
         let electronic = levels_of_the_ion();
-        let ion = thermal(&electronic, &bare, &[a], COLD);
+        let ion = thermal_on(&electronic, &bare, &[a], COLD);
         let ion_hole = diagonalize(&electronic, &bare, &[b], &DiagonalizationOpts::default())
             .expect("diagonalized");
         let series = xas_vibronic(
@@ -677,7 +642,7 @@ mod tests {
         let (space, h, transition) = phonon(6, COUPLING);
         let d = absorption();
         let (first, holes) = blocks_of(&space, &h, &transition);
-        let initial = thermal(&h, &space, &first, WARM);
+        let initial = thermal_on(&h, &space, &first, WARM);
         let hole =
             diagonalize(&h, &space, &holes, &DiagonalizationOpts::default()).expect("diagonalized");
         let opts = rixs_options();
@@ -711,7 +676,7 @@ mod tests {
         let (space, h, transition) = phonon(6, COUPLING);
         let d = absorption();
         let (first, holes) = blocks_of(&space, &h, &transition);
-        let initial = thermal(&h, &space, &first, WARM);
+        let initial = thermal_on(&h, &space, &first, WARM);
         let hole =
             diagonalize(&h, &space, &holes, &DiagonalizationOpts::default()).expect("diagonalized");
         let lanczos = ResolventOpts {
@@ -764,7 +729,7 @@ mod tests {
         let (space, h, transition) = phonon(6, COUPLING);
         let d = absorption();
         let (first, holes) = blocks_of(&space, &h, &transition);
-        let initial = thermal(&h, &space, &first, WARM);
+        let initial = thermal_on(&h, &space, &first, WARM);
         let hole =
             diagonalize(&h, &space, &holes, &DiagonalizationOpts::default()).expect("diagonalized");
         let z = initial.shifted_partition_function();

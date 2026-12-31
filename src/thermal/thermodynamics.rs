@@ -75,13 +75,12 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use crate::blocks::BlockBasis;
-    use crate::hilbert::{FactorId, Sector};
+    use crate::hilbert::FactorId;
     use crate::operators::{Elem, Expr};
     use crate::thermal::{LtlmOpts, TpqOpts};
 
     use crate::sampling::gaussian_start;
-    use crate::testing::modes;
+    use crate::testing::{modes, whole_block};
     use crate::thermal::{canonical_tpq, ltlm};
 
     /// With one Krylov vector the two leave-one-out energies are the
@@ -89,7 +88,7 @@ mod tests {
     #[test]
     fn the_cold_single_level_keeps_both_jackknife_samples() {
         let space = modes(1).0;
-        let blocks = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let blocks = whole_block(&space);
         let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let identity = [Expr::new(Complex::ONE, vec![])];
         let tpq = TpqOpts {

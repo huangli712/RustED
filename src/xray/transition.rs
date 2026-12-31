@@ -217,7 +217,7 @@ mod tests {
     use crate::atomic::{angular_momentum, crystal_field, gaunt, real_order, spin_orbit};
     use crate::dense::with_spin;
     use crate::diagonalization::diagonalize;
-    use crate::testing::ion;
+    use crate::testing::{ion, thermal_on};
     use crate::xray::geometry::to_complex;
     use crate::xray::lines::thermal_lines;
     use crate::xray::multipole::absorption;
@@ -1183,16 +1183,6 @@ mod tests {
         (space, transition)
     }
 
-    /// The thermal state of `h` on the `blocks` at the inverse
-    /// temperature `beta`.
-    fn thermal(h: &Expr, space: &Space, blocks: &[BlockBasis], beta: f64) -> ThermalState {
-        ThermalState::new(
-            diagonalize(h, space, blocks, &DiagonalizationOpts::default()).expect("diagonalized"),
-            beta,
-        )
-        .expect("thermal")
-    }
-
     /// The ion of the absorption of `d^9`: the `d` shell split by a cubic
     /// field with a density-density repulsion within it, over a `p` core
     /// shell at `-5` with its spin-orbit coupling and a repulsion with
@@ -1518,7 +1508,7 @@ mod tests {
             assert_eq!(sectors[0].len(), n);
         }
         let (initial, hole) = (
-            thermal(&h_wide, &wide, &blocks(&first), 80.0),
+            thermal_on(&h_wide, &wide, &blocks(&first), 80.0),
             diagonalize(
                 &h_wide,
                 &wide,
@@ -1528,7 +1518,7 @@ mod tests {
             .expect("diagonalized"),
         );
         let (small_initial, small_hole) = (
-            thermal(&h_narrow, &narrow, &blocks(&small), 80.0),
+            thermal_on(&h_narrow, &narrow, &blocks(&small), 80.0),
             diagonalize(
                 &h_narrow,
                 &narrow,
@@ -1609,7 +1599,7 @@ mod tests {
         )
         .expect("sectors");
         Scattering {
-            initial: thermal(&h, &space, &blocks(&first), 80.0),
+            initial: thermal_on(&h, &space, &blocks(&first), 80.0),
             hole: diagonalize(&h, &space, &blocks(&holes), &DiagonalizationOpts::default())
                 .expect("diagonalized"),
             space,

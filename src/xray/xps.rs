@@ -198,39 +198,21 @@ mod tests {
 
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
-    use fir::toml::{Table, Value};
+    use fir::toml::Value;
 
     use fir::math::max_abs_diff_real;
-    use fir::toml::parse;
 
     use crate::atomic::{CoulombTensor, ShellPair, SlaterShell, SlaterShells};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::{BlockSpectrum, DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
-    use crate::models::{Hopping, Lattice};
+
     use crate::operators::Term;
 
     use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
-    use crate::models::hubbard_lattice;
-    use crate::testing::{entry, list};
+    use crate::testing::{entry, fixture, list, table, two_site_ring, whole_sector};
     use crate::xray::lines::thermal_lines;
-
-    /// The table of the `value`.
-    fn table(value: &Value) -> &Table {
-        match value {
-            Value::Table(found) => found,
-            other => panic!("a table, not {}", other.type_name()),
-        }
-    }
-
-    /// The reference of `ref_xps.py`.
-    const REFERENCE: &str = include_str!("../../tests/fixtures/xps.toml");
-
-    /// The reference of the photoemission.
-    fn reference() -> Table {
-        parse(REFERENCE).expect("the reference parses")
-    }
 
     /// The list `name` of the `value`.
     fn numbers(value: &Value, name: &str) -> Vec<f64> {
@@ -240,20 +222,6 @@ mod tests {
     /// The number `name` of the `value`.
     fn number(value: &Value, name: &str) -> f64 {
         crate::testing::number(entry(table(value), name))
-    }
-
-    /// The ring of two Hubbard sites of the reference: the hopping `1`
-    /// on each of its two bonds, `U = 4` and `mu = 0`; the space, the
-    /// Hamiltonian and the modes `2 j + s`.
-    fn ring() -> (Space, Expr, Vec<FactorId>) {
-        let lattice = Lattice::chain(2, true).expect("lattice");
-        let hopping = Hopping {
-            t: vec![1.0],
-            flux: 0.0,
-        };
-        let model = hubbard_lattice(&lattice, &hopping, &[4.0, 4.0], 0.0).expect("model");
-        let modes = (0..4).map(FactorId::new).collect();
-        (model.space, model.hamiltonian, modes)
     }
 
     /// The impurity of the reference: an `s` valence orbital at `0.5`
@@ -366,7 +334,7 @@ mod tests {
                 removals(&core),
             )
         } else {
-            let (space, h, modes) = ring();
+            let (space, h, modes) = two_site_ring(4.0);
             let first = solved(
                 &space,
                 &h,
@@ -482,7 +450,7 @@ mod tests {
     /// of the reference too, their weights summing to two and to six.
     #[test]
     fn the_spectra_agree_with_the_reference() {
-        let reference = reference();
+        let reference = fixture!("xps.toml");
         let (atol, rtol) = (
             crate::testing::number(entry(&reference, "atol")),
             crate::testing::number(entry(&reference, "rtol")),
@@ -542,7 +510,7 @@ mod tests {
     fn the_integral_is_the_occupation() {
         for impurity_case in [false, true] {
             let name = if impurity_case { "siam" } else { "hubbard" };
-            let beta = number(entry(&reference(), name), "beta");
+            let beta = number(entry(&fixture!("xps.toml"), name), "beta");
             let (initial, last, cores) = case(impurity_case, beta);
             let all = lines(&initial, &last, &cores, 0.0);
             let grid = wide(
@@ -916,11 +884,7 @@ mod tests {
         }])
         .expect("Space::new");
         let lone = operator(vec![Elem::Number(count)]);
-        let other = solved(
-            &elsewhere,
-            &lone,
-            &[Sector::new(&elsewhere, &[]).expect("sector")],
-        );
+        let other = solved(&elsewhere, &lone, &[whole_sector(&elsewhere)]);
         assert!(refused(xps(&initial, &other, &cores, &good)));
     }
 }

@@ -190,7 +190,6 @@ mod tests {
 
     use crate::blocks::PARALLEL_ROWS;
     use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
-    use crate::thermal::ftlm::call::DISPATCHED;
 
     use crate::budget::dense_bytes;
     use crate::dense::eigh;
@@ -199,9 +198,10 @@ mod tests {
     use crate::symmetry::build_blocks;
     use crate::testing::{
         action_within, assert_close_loosely, assert_within_relative, chain, fock_blocks,
-        hermitian_action, hubbard, hubbard_ring, ring_symmetries, ring_translation, structured,
-        table_bytes, total_number,
+        hermitian_action, hubbard, hubbard_ring, ring_symmetries, ring_translation, rows_bytes,
+        structured, table_bytes, total_number,
     };
+    use crate::thermal::ftlm::call::{dispatched, forget};
     use crate::thermal::ftlm::contribution::contribution_bytes;
     use crate::thermal::ftlm::tail::{ftlm_tail, tail_within};
     use crate::thermal::storage::{path, sample_peak};
@@ -643,25 +643,6 @@ mod tests {
         }
     }
 
-    /// The path and the number of samples at a time of every block whose
-    /// samples were started since the last `forget`.
-    fn dispatched() -> Vec<(BasisStorage, usize)> {
-        DISPATCHED.with(|dispatched| dispatched.borrow().clone())
-    }
-
-    /// Forget the blocks dispatched so far.
-    fn forget() {
-        DISPATCHED.with(|dispatched| dispatched.borrow_mut().clear());
-    }
-
-    /// The bytes of the compiled adjoint of `expr` on the `sector`: the
-    /// rows path with the table refused, the smallest representation.
-    fn rows_bytes(space: &Space, expr: &Expr, sector: &Sector) -> usize {
-        action_within(space, expr, sector, false, usize::MAX, usize::MAX, false)
-            .expect("rows")
-            .bytes()
-    }
-
     /// The bytes of the records of the blocks and of the contributions
     /// of `count` start vectors per block for every block of `blocks`.
     fn kept_bytes(blocks: usize, count: usize, betas: usize, observables: usize) -> usize {
@@ -867,8 +848,8 @@ mod tests {
         let sector = blocks[0].sector();
         let op = total_number(&space);
         let (h_rows, op_rows) = (
-            rows_bytes(&space, &h, sector),
-            rows_bytes(&space, &op, sector),
+            rows_bytes(&h, &space, sector),
+            rows_bytes(&op, &space, sector),
         );
         // the sparse matrices are the larger representations here
         assert!(table_bytes(&h, &space, sector) > h_rows + op_rows - 1);

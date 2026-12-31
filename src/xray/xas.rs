@@ -316,8 +316,8 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::testing::{
-        absorption, blocks, close_within_peak, coherent_levels, diagonal, excitation, fermions,
-        number_operator, pair, random, reals_close,
+        absorption, blocks, close_within_peak, coherent_levels, core_shell_atom, diagonal,
+        excitation, fermions, number_operator, pair, random, reals_close, whole_sector,
     };
     use crate::xray::{incoming_operators, rixs, rixs_transient, spectroscopy_sectors};
 
@@ -1033,12 +1033,7 @@ mod tests {
     /// level at `-5`; the states without a core hole and the ones with
     /// one core hole.
     fn atom(u: f64, mu: f64) -> (Space, Expr, Sector, Sector) {
-        let space = fermions(4);
-        let h = pair(u, 0, 1)
-            + number_operator(-mu, 0)
-            + number_operator(-mu, 1)
-            + number_operator(-5.0, 2)
-            + number_operator(-5.0, 3);
+        let (space, h) = core_shell_atom(u, mu);
         let ground = sector(&space, vec![0b1100, 0b1101, 0b1110, 0b1111]);
         let excited = sector(&space, vec![0b0101, 0b1001, 0b0110, 0b1010, 0b0111, 0b1011]);
         (space, h, ground, excited)
@@ -1444,7 +1439,7 @@ mod tests {
                     Elem::Number(FactorId::new(1)),
                 ],
             )]);
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let n = sector.len();
         let mut rng = Xorshift64::new(3);
         let x = random(n, &mut rng);

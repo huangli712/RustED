@@ -237,7 +237,7 @@ mod tests {
     use crate::sampling::gaussian_start;
     use crate::testing::{
         applied, assert_close, chain, fock_blocks, hopping, hubbard, overlap, thermal,
-        thermodynamics,
+        thermodynamics, whole_sector,
     };
     use crate::thermal::ftlm;
 
@@ -253,7 +253,7 @@ mod tests {
     /// Hamiltonian and the sector of its sixteen states.
     fn dimer() -> (Space, Expr, Sector) {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
-        let whole = Sector::new(&space, &[]).expect("sector");
+        let whole = whole_sector(&space);
         assert_eq!(whole.len(), 16);
         (space, h, whole)
     }
@@ -410,7 +410,7 @@ mod tests {
                 .collect(),
         );
         let observables = [hopping(0, 1), number];
-        let whole = Sector::new(&space, &[]).expect("sector");
+        let whole = whole_sector(&space);
         for beta in [0.5, 3.0, 40.0] {
             let opts = TpqOpts {
                 start: StartKind::Basis,

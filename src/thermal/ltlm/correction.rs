@@ -210,18 +210,10 @@ mod tests {
     use crate::dense::eigh;
     use crate::sampling::gaussian_start;
     use crate::testing::{
-        applied, assert_close, atom, chain, fock_blocks, hopping, hubbard, overlap, thermal,
-        thermodynamics,
+        applied, assert_close, atom, chain, fock_blocks, hopping, hubbard, overlap, sz_pair,
+        thermal, thermodynamics, whole_block, whole_sector,
     };
     use crate::thermal::ftlm;
-
-    /// `S^z_0 S^z_1` between the first two sites of a chain of spins.
-    fn bond() -> Expr {
-        Expr::new(
-            Complex::ONE,
-            vec![Elem::Sz(FactorId::new(0)), Elem::Sz(FactorId::new(1))],
-        )
-    }
 
     /// With every state a low state (`cutoff = 0`, `max_states` the
     /// number of the states) the correction is the thermal state: on the
@@ -297,7 +289,7 @@ mod tests {
                 .collect(),
         );
         let observables = [hopping(0, 1), number];
-        let whole = Sector::new(&space, &[]).expect("sector");
+        let whole = whole_sector(&space);
         for beta in [0.5, 6.0] {
             let opts = LtlmOpts {
                 cutoff: 0.0,
@@ -329,7 +321,7 @@ mod tests {
     #[test]
     fn the_start_vectors_propagated_by_the_dense_decomposition_give_the_sums() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
-        let whole = Sector::new(&space, &[]).expect("sector");
+        let whole = whole_sector(&space);
         let dim = whole.len();
         assert_eq!(dim, 16);
         let blocks = [BlockBasis::Fock(whole.clone())];
@@ -504,7 +496,7 @@ mod tests {
         let sector = Sector::new(space, &[Charge::Sz2(1)]).expect("sector");
         assert_eq!(sector.len(), 126);
         let blocks = [BlockBasis::Fock(sector.clone())];
-        let observables = [bond()];
+        let observables = [sz_pair(0, 1)];
         let beta = 4.0;
         let corrected = ltlm(
             h,
@@ -736,7 +728,7 @@ mod tests {
         ));
 
         // with a low state kept: the basis of the fifteen other states
-        let whole = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let whole = whole_block(&space);
         let tight = LtlmOpts {
             max_states: 1,
             budget: 8,
@@ -785,7 +777,7 @@ mod tests {
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 70);
         let blocks = [BlockBasis::Fock(sector)];
-        let observable = bond();
+        let observable = sz_pair(0, 1);
         let opts = LtlmOpts {
             max_states: 2,
             samples: 4,

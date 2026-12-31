@@ -279,15 +279,15 @@ mod tests {
 
     use crate::blocks::PARALLEL_ROWS;
     use crate::budget::DENSE_BUDGET;
-    use crate::thermal::ftlm::call::DISPATCHED;
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::symmetry::build_blocks;
     use crate::testing::{
         action_within, assert_within_relative, fock_blocks, hubbard, hubbard_ring, ring_symmetries,
-        ring_translation, total_number,
+        ring_translation, sharded_chain, total_number,
     };
+    use crate::thermal::ftlm::call::{dispatched, forget};
     use crate::thermal::ftlm::merge::{ftlm_merge, splice_parts};
     use crate::thermal::ftlm::tail::tail_with_table;
     use crate::thermal::ftlm::trace::{ftlm, ftlm_with_table, ftlm_within};
@@ -374,17 +374,6 @@ mod tests {
         .expect("rows");
         assert!((x.mean - y.mean).abs() <= 1e-9 * x.mean.abs());
         assert!((x.error - y.error).abs() <= 1e-9 * x.error.abs());
-    }
-
-    /// The path and the number of samples at a time of every block whose
-    /// samples were started since the last `forget`.
-    fn dispatched() -> Vec<(BasisStorage, usize)> {
-        DISPATCHED.with(|dispatched| dispatched.borrow().clone())
-    }
-
-    /// Forget the blocks dispatched so far.
-    fn forget() {
-        DISPATCHED.with(|dispatched| dispatched.borrow_mut().clear());
     }
 
     /// The sector of three up and three down fermions of the 6-site
@@ -556,20 +545,6 @@ mod tests {
         assert_within_relative(x.error, y.error, "the error of the tail");
     }
 
-    /// The model of the shards: the 4-site Hubbard chain and the sectors
-    /// of 1, 2 and 3 particles, of 8, 28 and 56 states.
-    fn chain_of_shards() -> (Space, Expr, Vec<BlockBasis>) {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let blocks: Vec<BlockBasis> = (1..=3)
-            .map(|n| BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(n)]).expect("sector")))
-            .collect();
-        assert_eq!(
-            blocks.iter().map(BlockBasis::len).collect::<Vec<_>>(),
-            [8, 28, 56]
-        );
-        (space, h, blocks)
-    }
-
     /// The parts of the shards `0..count` of `count` of a call.
     fn parts_of(
         h: &Expr,
@@ -609,7 +584,7 @@ mod tests {
     /// are missing.
     #[test]
     fn the_shards_of_the_samples_merge_into_the_whole() {
-        let (space, h, blocks) = chain_of_shards();
+        let (space, h, blocks) = sharded_chain(4, 3);
         let betas = [0.5, 5.0];
         let observables = [total_number(&space)];
         // random starts: 7 samples, a Krylov space of the dimension of every block
@@ -745,7 +720,7 @@ mod tests {
     /// the second block alone passes under the same limits.
     #[test]
     fn the_shards_keep_the_representation_of_the_whole_run() {
-        let (space, h, _) = chain_of_shards();
+        let (space, h, _) = sharded_chain(4, 3);
         // the two sectors of 28 states, `S_z = 1` and `S_z = -1`
         let two: Vec<BlockBasis> = fock_blocks(&space)
             .into_iter()
@@ -841,7 +816,7 @@ mod tests {
     /// leave room for rows, but substituting them would change the products.
     #[test]
     fn a_shard_that_cannot_keep_the_table_of_the_whole_run_is_refused() {
-        let (space, h, blocks) = chain_of_shards();
+        let (space, h, blocks) = sharded_chain(4, 3);
         let one = &blocks[2..];
         let betas = [0.5];
         let opts = FtlmOpts {
@@ -917,7 +892,7 @@ mod tests {
     /// iterate over or reserve storage for the complete sample range.
     #[test]
     fn a_sparse_shard_reports_a_large_gap() {
-        let (space, h, blocks) = chain_of_shards();
+        let (space, h, blocks) = sharded_chain(4, 3);
         let opts = FtlmOpts {
             samples: usize::MAX / 1024,
             krylov: 1,
@@ -946,7 +921,7 @@ mod tests {
     /// Even matching manifests do not make independent runs compatible.
     #[test]
     fn merge_refuses_other_sampling_parameters() {
-        let (space, h, blocks) = chain_of_shards();
+        let (space, h, blocks) = sharded_chain(4, 3);
         let opts = FtlmOpts {
             samples: 4,
             krylov: 3,
@@ -991,7 +966,7 @@ mod tests {
     /// `ftlm_merge` refuses what it cannot take and tells what is wrong.
     #[test]
     fn merge_refuses_what_it_cannot_take() {
-        let (space, h, blocks) = chain_of_shards();
+        let (space, h, blocks) = sharded_chain(4, 3);
         let betas = [0.5, 5.0];
         let observables = [total_number(&space)];
         let opts = FtlmOpts {
