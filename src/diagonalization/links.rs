@@ -327,7 +327,8 @@ mod tests {
 
     use crate::diagonalization::full::diagonalize;
     use crate::testing::{
-        atom, hubbard, mixed_blocks, number_blocks, number_sum, random_eigenbases, sample_operators,
+        atom, hubbard, mixed_blocks, number_blocks, number_sum, random_eigenbases,
+        sample_operators, whole_sector,
     };
 
     /// `coef` times the product of the number operators of `modes`.
@@ -637,7 +638,7 @@ mod tests {
     #[test]
     fn connect_refuses_a_missing_projected_image_even_inside_the_parent() {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
-        let parent = Sector::new(&space, &[]).expect("sector");
+        let parent = whole_sector(&space);
         let middle = DenseMat::from_real(3, 1, &[0.0, 1.0, 0.0]);
         let blocks = [BlockBasis::Projected(
             Projection::new(parent, middle).expect("projection"),
@@ -673,7 +674,7 @@ mod tests {
         use crate::testing::{images, modes};
 
         let space = modes(3).0;
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let blocks = [Parity::Even, Parity::Odd].map(|parity| {
             BlockBasis::Projected(Projection::structured(
                 sector.clone(),
@@ -785,7 +786,7 @@ mod tests {
             n_max: 2,
         }])
         .expect("Space::new");
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let root = Complex::from(FRAC_1_SQRT_2);
         let source = Projection::new(
             all.clone(),

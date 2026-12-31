@@ -286,10 +286,8 @@ mod tests {
 
     use fir::rng::Xorshift64;
 
-    use crate::hilbert::Sector;
-
     use crate::testing::{
-        hubbard, mixed_blocks, number_blocks, random_eigenbases, sample_operators,
+        hubbard, mixed_blocks, number_blocks, random_eigenbases, sample_operators, whole_sector,
     };
 
     /// `diagonal_of_rotated` is the diagonal of `rotated`, bit for bit,
@@ -379,7 +377,7 @@ mod tests {
             }
         }
         // an unknown block
-        let whole = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let whole = BlockBasis::Fock(whole_sector(&space));
         let first = &diag.blocks[0].basis;
         assert!(matches!(
             diag.op_in_eigenbasis(&ops[0], first, &whole, 0.0),

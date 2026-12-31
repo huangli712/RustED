@@ -342,7 +342,7 @@ mod tests {
     use crate::testing::{
         assert_close_within, assert_lowest_eigenvalues, dense_spectrum, fock_blocks, held_of,
         hermitian_action, hubbard, hubbard_ring, multiplets_of, ring_symmetries, ring_translation,
-        sharded_chain,
+        sharded_chain, whole_block, whole_sector,
     };
 
     /// Largest distance between the `low` eigenpairs of the blocks and
@@ -400,7 +400,7 @@ mod tests {
         let n = Expr::new(Complex::ONE, vec![Elem::Number(modes[0])])
             + Expr::new(Complex::ONE, vec![Elem::Number(modes[1])]);
         let opts = EigensolverOpts::default();
-        let whole = vec![BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let whole = whole_block(&space);
         let numbers = fock_blocks(&space);
         let mut spins = Vec::new();
         for up in 0..2 {
@@ -478,7 +478,7 @@ mod tests {
         );
         // the identity projection is a block of a dense transform: the
         // spectrum of the Fock block, by another path
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let projected = BlockBasis::Projected(Projection::identity(all.clone()));
         let through = diagonalize_lowest(&h, &space, &[projected], &opts).expect("projected");
         let fock =
@@ -850,7 +850,7 @@ mod tests {
     /// that level has.
     #[test]
     fn the_shards_of_the_lowest_pairs_are_the_whole() {
-        let (space, h, blocks) = sharded_chain();
+        let (space, h, blocks) = sharded_chain(6, 4);
         let opts = EigensolverOpts {
             n_eigen: 2,
             ..EigensolverOpts::default()
@@ -906,7 +906,7 @@ mod tests {
     /// refused by both, whichever block the shard holds.
     #[test]
     fn empty_shards_and_empty_blocks_are_refused() {
-        let (space, h, blocks) = sharded_chain();
+        let (space, h, blocks) = sharded_chain(6, 4);
         let opts = EigensolverOpts::default();
         let refused = |found: Result<ThermalSpectrum, Error>, what: &str| match found {
             Err(Error::InvalidInput(message)) => {

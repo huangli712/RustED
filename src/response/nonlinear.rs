@@ -406,7 +406,7 @@ mod tests {
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::realtime::evolve_state;
     use crate::response::linear_response;
-    use crate::testing::{gauss, hubbard, sx, thermal};
+    use crate::testing::{gauss, hubbard, sx, thermal, whole_matrix};
 
     /// The width of the cells of the pulse of the driven ring.
     const CELL: f64 = 0.5;
@@ -558,13 +558,6 @@ mod tests {
             }
         }
         Expr::from_terms(terms)
-    }
-
-    /// The dense matrix of the operator on the whole space.
-    fn whole_matrix(space: &Space, op: &Expr) -> DenseMat {
-        let whole = Sector::new(space, &[]).expect("the whole space");
-        op.assemble(space, &whole, &whole, 0.0)
-            .expect("the dense operator")
     }
 
     /// The operator in the eigenbasis `V` of the Hamiltonian,
@@ -757,9 +750,9 @@ mod tests {
         let found = nonlinear_response(&state, &a, &b, &first, &second, &third)
             .expect("the response functions");
         let (h, a, b) = (
-            whole_matrix(&space, &h),
-            whole_matrix(&space, &a),
-            whole_matrix(&space, &b),
+            whole_matrix(&h, &space),
+            whole_matrix(&a, &space),
+            whole_matrix(&b, &space),
         );
         for (g, &value) in first.iter().zip(&found.first) {
             near(&h, &a, &b, beta, &[*g], value);
@@ -990,9 +983,9 @@ mod tests {
         // number: the trace over its eigenstates vanishes
         assert!(found.second[0].abs() <= 1e-14, "{}", found.second[0]);
         let (h, a, b) = (
-            whole_matrix(&space, &h),
-            whole_matrix(&space, &a),
-            whole_matrix(&space, &b),
+            whole_matrix(&h, &space),
+            whole_matrix(&a, &space),
+            whole_matrix(&b, &space),
         );
         for (g, &value) in first.iter().zip(&found.first) {
             near(&h, &a, &b, beta, &[*g], value);
@@ -1023,9 +1016,9 @@ mod tests {
             assert!(value.abs() <= 1e-14, "{value:e}");
         }
         let (h, a, b) = (
-            whole_matrix(&space, &h),
-            whole_matrix(&space, &a),
-            whole_matrix(&space, &b),
+            whole_matrix(&h, &space),
+            whole_matrix(&a, &space),
+            whole_matrix(&b, &space),
         );
         for (g, &value) in first.iter().zip(&found.first) {
             near(&h, &a, &b, beta, &[*g], value);

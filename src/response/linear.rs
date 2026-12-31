@@ -279,27 +279,17 @@ mod tests {
     use crate::response::nonlinear_response;
     use crate::transport::{bond_kinetic, conductivity, lattice_current};
 
-    use crate::testing::{atom, c, cd, hubbard, quarter_level, sx, thermal};
+    use crate::testing::{
+        atom, c, cd, excitation, hubbard, quarter_level, sx, thermal, whole_block, whole_sector,
+        zeeman,
+    };
 
     /// The Hubbard atom `(u, mu)` in the field `field` on its spin, the
     /// term `- field (n_up - n_down) / 2`: its space, Hamiltonian and the
     /// two modes.
     fn magnetized(u: f64, mu: f64, field: f64) -> (Space, Expr, FactorId, FactorId) {
         let (space, h, up, down) = atom(u, mu);
-        let h = h
-            + Expr::new(Complex::from(-field / 2.0), vec![Elem::Number(up)])
-            + Expr::new(Complex::from(field / 2.0), vec![Elem::Number(down)]);
-        (space, h, up, down)
-    }
-
-    /// `S^+ = c^dag_up c_down` of the two modes.
-    fn splus(up: FactorId, down: FactorId) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Create(up), Elem::Annihilate(down)])
-    }
-
-    /// `S^- = c^dag_down c_up` of the two modes.
-    fn sminus(up: FactorId, down: FactorId) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Create(down), Elem::Annihilate(up)])
+        (space, h + zeeman(field, up, down), up, down)
     }
 
     /// A spin `1 / 2`: its space and its factor.
@@ -457,10 +447,14 @@ mod tests {
                 .expect("<-+>"))
         .re;
         assert!(commutator.abs() > 0.1, "{commutator}");
-        let found = linear_response(&state, &splus(up, down), &sminus(up, down))
-            .expect("response")
-            .spectral_function(&omegas, eta)
-            .expect("spectral");
+        let found = linear_response(
+            &state,
+            &excitation(up.index(), down.index()),
+            &excitation(down.index(), up.index()),
+        )
+        .expect("response")
+        .spectral_function(&omegas, eta)
+        .expect("spectral");
         let integral = trapezoid(&found, step);
         assert!(
             (integral - commutator).abs() < 1e-3 * commutator.abs(),
@@ -484,7 +478,12 @@ mod tests {
             + (beta * (2.0 * mu - u)).exp();
         let difference = 2.0 * (beta * mu).exp() * (beta * field / 2.0).sinh() / z;
         let (eta, omegas) = (0.1, vec![-2.0, 0.0, field - 0.3, field, field + 0.3, 3.0]);
-        let chi = linear_response(&state, &splus(up, down), &sminus(up, down)).expect("response");
+        let chi = linear_response(
+            &state,
+            &excitation(up.index(), down.index()),
+            &excitation(down.index(), up.index()),
+        )
+        .expect("response");
         let found = chi.retarded(&omegas, eta).expect("retarded");
         for (&w, &value) in omegas.iter().zip(&found) {
             let expected = Complex::from(difference) / Complex::new(w - field, eta);
@@ -579,7 +578,7 @@ mod tests {
         let (beta, eta) = (2.0, 0.2);
         let (space, h, _) = quarter_level(beta);
         let energy = 4f64.ln() / beta;
-        let whole = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let whole = whole_block(&space);
         let diag =
             diagonalize(&h, &space, &whole, &DiagonalizationOpts::default()).expect("diagonalize");
         let full = ThermalState::new(diag, beta).expect("thermal state");
@@ -844,7 +843,7 @@ mod tests {
         let dagger = string.dagger();
         let chi = linear_response(&state, &string, &dagger).expect("response");
 
-        let whole = Sector::new(&space, &[]).expect("sector");
+        let whole = whole_sector(&space);
         let dense = |op: &Expr| op.assemble(&space, &whole, &whole, 0.0).expect("block");
         let (evals, vectors) = eigh(&dense(&h)).expect("eigh");
         let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
@@ -935,10 +934,14 @@ mod tests {
             sigma: 0.3,
             gamma: 0.2,
         };
-        let found = linear_response(&state, &splus(up, down), &sminus(up, down))
-            .expect("response")
-            .absorption(&omegas, broadening)
-            .expect("the absorption");
+        let found = linear_response(
+            &state,
+            &excitation(up.index(), down.index()),
+            &excitation(down.index(), up.index()),
+        )
+        .expect("response")
+        .absorption(&omegas, broadening)
+        .expect("the absorption");
         for (x, &value) in omegas.iter().zip(&found) {
             let expected = broadening.profile(x - field);
             assert!(
@@ -954,7 +957,12 @@ mod tests {
     fn a_voigt_profile_of_no_width_is_refused() {
         let (space, h, up, down) = magnetized(1.7, 0.6, 0.9);
         let state = thermal(&h, &space, 3.0);
-        let pair = linear_response(&state, &sminus(up, down), &splus(up, down)).expect("response");
+        let pair = linear_response(
+            &state,
+            &excitation(down.index(), up.index()),
+            &excitation(up.index(), down.index()),
+        )
+        .expect("response");
         for broadening in [
             Broadening::Voigt {
                 sigma: 0.0,

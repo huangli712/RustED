@@ -337,23 +337,9 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::{diagonalize, diagonalize_thermal};
     use crate::testing::{
-        against_replay, assert_close_within, fock_blocks, held_of, hubbard, kept, replay,
+        against_replay, assert_close_within, fock_blocks, held_of, hubbard, kept, modes, replay,
         sharded_chain, spectra,
     };
-
-    /// A space of `n` fermionic modes.
-    fn modes(n: usize) -> Space {
-        Space::new(
-            (0..n)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new")
-    }
 
     /// The diagonal Hamiltonian `sum_i levels[i] n_i`.
     fn diagonal(levels: &[f64]) -> Expr {
@@ -375,7 +361,7 @@ mod tests {
 
     #[test]
     fn a_cap_keeps_the_global_lowest_states_in_either_block_order() {
-        let space = modes(2);
+        let space = modes(2).0;
         let opts = EigensolverOpts::default();
         for (levels, expected) in [([1., 0.0625], vec![0.]), ([-2., 5.], vec![-2., 0.])] {
             let h = diagonal(&levels);
@@ -399,7 +385,7 @@ mod tests {
 
     #[test]
     fn a_cap_inside_a_degenerate_level_is_not_a_cutoff_stop() {
-        let space = modes(3);
+        let space = modes(3).0;
         let blocks = [charged(&space, 1)];
         let found = diagonalize_thermal(
             &Expr::default(),
@@ -418,7 +404,7 @@ mod tests {
 
     #[test]
     fn zero_cutoff_never_discards_an_underflowed_intermediate_state() {
-        let space = modes(1);
+        let space = modes(1).0;
         let blocks = fock_blocks(&space);
         let h = diagonal(&[1.0]);
         let solve = |limit| {
@@ -470,7 +456,7 @@ mod tests {
     /// does not make it the energy of the state kept last.
     #[test]
     fn the_last_eigenvalue_is_the_largest_one_kept() {
-        let space = modes(2);
+        let space = modes(2).0;
         let h = diagonal(&[0.0, 6.0]);
         let blocks = [charged(&space, 1), charged(&space, 2), charged(&space, 0)];
         let found = diagonalize_thermal(
@@ -534,7 +520,7 @@ mod tests {
     /// a negative level in the complement is no obstacle.
     #[test]
     fn the_levels_of_a_block_come_one_by_one() {
-        let space = modes(3);
+        let space = modes(3).0;
         let blocks = vec![charged(&space, 1)];
         let opts = EigensolverOpts::default();
         for levels in [[1.0, 2.0, 3.0], [-2.0, -1.0, 3.0]] {
@@ -630,7 +616,7 @@ mod tests {
     /// A cap must accommodate all blocks sharing the ground level.
     #[test]
     fn two_blocks_at_the_same_energy_need_two_states() {
-        let space = modes(2);
+        let space = modes(2).0;
         // `E(N = 0) = E(N = 2) = 0`
         let h = Expr::from_terms(vec![
             Term::new(Complex::from(-1.0), vec![Elem::Number(FactorId::new(0))]),
@@ -657,7 +643,7 @@ mod tests {
     /// its place: it takes no state of the limit.
     #[test]
     fn a_block_whose_weight_underflows_is_skipped() {
-        let space = modes(1);
+        let space = modes(1).0;
         let h = diagonal(&[1000.0]);
         // by the index of the blocks: the level `1000` first, the empty state then
         let blocks = vec![charged(&space, 1), charged(&space, 0)];
@@ -677,7 +663,7 @@ mod tests {
     #[test]
     fn a_state_orthogonal_to_the_starts_is_not_found() {
         // the one-particle block of 22 modes, `diag(0, 1, 50, 51, .., 69)`
-        let space = modes(22);
+        let space = modes(22).0;
         let mut levels = vec![0.0, 1.0];
         levels.extend((50..70).map(f64::from));
         let h = diagonal(&levels);
@@ -1056,7 +1042,7 @@ mod tests {
     /// enumerates the blocks it holds alone: as a list of their own.
     #[test]
     fn the_enumeration_by_weight_refuses_what_it_cannot_take() {
-        let (space, h, blocks) = sharded_chain();
+        let (space, h, blocks) = sharded_chain(6, 4);
         for (beta, cutoff, max_states) in [
             (-1.0, 1e-6, 8),
             (f64::NAN, 1e-6, 8),
@@ -1130,7 +1116,7 @@ mod tests {
     /// that holds no state is refused as a list of empty blocks is.
     #[test]
     fn the_shards_of_the_thermal_enumeration_count_their_blocks_alone() {
-        let (space, h, blocks) = sharded_chain();
+        let (space, h, blocks) = sharded_chain(6, 4);
         let opts = EigensolverOpts::default();
         let whole = diagonalize_thermal(&h, &space, &blocks, 5.0, 1e-8, 6, &opts).expect("whole");
         let dense: Vec<Vec<f64>> = blocks
