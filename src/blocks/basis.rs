@@ -99,41 +99,23 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use crate::error::Error;
-    use crate::hilbert::{Charge, Factor, Spin};
+    use crate::hilbert::{Charge, Factor};
 
-    /// A space of two fermions.
-    fn space() -> Space {
-        Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("Space::new")
-    }
+    use crate::testing::{hubbard_site, whole_sector};
 
     /// Projections check the transform shape and report the projected
     /// dimension.
     #[test]
     fn projections_check_the_transform_shape() {
-        let sector = Sector::new(&space(), &[Charge::NFermion(2)]).expect("sector");
+        let sector = Sector::new(&hubbard_site().0, &[Charge::NFermion(2)]).expect("sector");
         let ok = Projection::new(sector.clone(), DenseMat::from_real(1, 2, &[1.0, 0.0]));
         assert_eq!(ok.expect("projection").len(), 2);
         let bad = Projection::new(sector, DenseMat::zeros(2));
         assert!(matches!(bad, Err(Error::InvalidInput(_))));
-        let identity = Projection::identity(Sector::new(&space(), &[]).expect("sector"));
+        let identity = Projection::identity(whole_sector(&hubbard_site().0));
         assert_eq!((identity.len(), identity.sector().len()), (4, 4));
         assert!(!BlockBasis::Projected(identity).is_empty());
-        assert_eq!(
-            BlockBasis::Fock(Sector::new(&space(), &[]).expect("sector")).len(),
-            4
-        );
+        assert_eq!(BlockBasis::Fock(whole_sector(&hubbard_site().0)).len(), 4);
     }
 
     /// A block or a sector without a state is refused with the name of
@@ -141,9 +123,9 @@ mod tests {
     /// a state passes, and an empty list too.
     #[test]
     fn the_checks_refuse_what_holds_no_state() {
-        let space = space();
+        let space = hubbard_site().0;
         let empty = Sector::new(&space, &[Charge::NFermion(3)]).expect("sector");
-        let full = Sector::new(&space, &[]).expect("sector");
+        let full = whole_sector(&space);
         assert!(empty.is_empty() && !full.is_empty());
         fn assert_refused(found: Result<(), Error>, what: &str) {
             match found {

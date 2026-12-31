@@ -468,13 +468,12 @@ mod tests {
     use fir::rng::Xorshift64;
 
     use crate::blocks::Projection;
-    use crate::hilbert::Sector;
 
-    use crate::testing::{modes, random};
+    use crate::testing::{modes, random, whole_sector};
 
     #[test]
     fn fock_vectors_are_unchanged_and_dimensions_are_checked() {
-        let sector = Sector::new(&modes(2).0, &[]).expect("sector");
+        let sector = whole_sector(&modes(2).0);
         let basis = BlockBasis::Fock(sector);
         let x = random(basis.len(), &mut Xorshift64::new(19));
         assert_eq!(basis.lift(&x).expect("lift"), x);

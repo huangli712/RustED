@@ -373,7 +373,7 @@ mod tests {
     use crate::blocks::{Orbit, Parity};
     use crate::hilbert::{Charge, Factor, Space};
 
-    use crate::testing::{images, modes};
+    use crate::testing::{images, modes, whole_sector};
 
     /// The orbit of the single particle of three spinless fermions, of
     /// the period three and the stabilizer sign `+1`, under a
@@ -399,7 +399,7 @@ mod tests {
     /// transform.
     #[test]
     fn the_kinds_are_compared_apart() {
-        let all = Sector::new(&modes(3).0, &[]).expect("sector");
+        let all = whole_sector(&modes(3).0);
         for parity in [Parity::Even, Parity::Odd] {
             let basis = images(&all, parity);
             let dense = Projection::new(all.clone(), basis.to_dense(all.len())).expect("dense");
@@ -461,7 +461,7 @@ mod tests {
     /// `transform` and `materialize` generate it once.
     #[test]
     fn nothing_generates_the_dense_form_but_asking_for_it() {
-        let all = Sector::new(&modes(3).0, &[]).expect("sector");
+        let all = whole_sector(&modes(3).0);
         let projection = Projection::structured(
             all.clone(),
             ProjectionRepr::Images(Box::new(images(&all, Parity::Even))),
@@ -587,7 +587,7 @@ mod tests {
         // the comparisons and the text
         assert_eq!(empty, Projection::empty(one.clone()));
         assert_ne!(empty, Projection::identity(one.clone()));
-        let all = Sector::new(&modes(3).0, &[]).expect("sector");
+        let all = whole_sector(&modes(3).0);
         assert_ne!(Projection::empty(all), empty);
         assert!(format!("{empty:?}").contains("empty"));
     }
@@ -597,7 +597,7 @@ mod tests {
     /// empty projection is the one a symmetry gives, not a constructor's.
     #[test]
     fn new_refuses_a_transform_of_another_sector() {
-        let all = Sector::new(&modes(3).0, &[]).expect("sector");
+        let all = whole_sector(&modes(3).0);
         let none = Projection::new(all.clone(), DenseMat::identity(2)).expect_err("rows");
         assert!(
             none.to_string()
