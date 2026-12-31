@@ -636,12 +636,12 @@ mod tests {
 
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, Spin};
-    use crate::models::Model;
     use crate::operators::{Elem, Expr, Term};
 
     use crate::assembly::apply_term;
     use crate::dense::eigh;
     use crate::models::hubbard_chain;
+    use crate::testing::{pairs_of, sectors_of_sz, whole_sector};
 
     /// The space of `n` fermion pairs and the pairs: the modes of a
     /// pair are adjacent, or all the spin-up modes come before all the
@@ -683,23 +683,6 @@ mod tests {
             .map(|site| (mode(site, Spin::Up), mode(site, Spin::Down)))
             .collect();
         (Space::new(factors).expect("space"), pairs)
-    }
-
-    /// The spin-up and spin-down modes of every site of a Hubbard
-    /// `chain`.
-    fn pairs_of_chain(chain: &Model, sites: usize) -> Vec<(FactorId, FactorId)> {
-        (0..sites)
-            .map(|site| (chain.mode(site, Spin::Up), chain.mode(site, Spin::Down)))
-            .collect()
-    }
-
-    /// The non-empty sectors of a fixed twice the `S^z`, ascending.
-    fn sectors_of_sz(space: &Space) -> Vec<Sector> {
-        (-64..=64)
-            .map(Charge::Sz2)
-            .filter_map(|charge| Sector::new(space, &[charge]).ok())
-            .filter(|sector| !sector.is_empty())
-            .collect()
     }
 
     /// `S^+`, `S^-` and `2 S^z` of the spin objects: elementary
@@ -1067,7 +1050,7 @@ mod tests {
     fn both_trees_refuse_a_foreign_sector() {
         let (space, pairs) = space_of_pairs(1, false);
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 3 }]).expect("space");
-        let sectors = [Sector::new(&spin, &[]).expect("sector")];
+        let sectors = [whole_sector(&spin)];
         let unit = Su2Unit::Pair(pairs[0].0, pairs[0].1);
         assert!(matches!(
             Su2::new(&space, &sectors, &pairs),
@@ -1131,7 +1114,7 @@ mod tests {
     #[test]
     fn the_hubbard_chain_multiplets_are_counted() {
         let chain = hubbard_chain(4, 1.0, 4.0, 2.0).expect("chain");
-        let pairs = pairs_of_chain(&chain, 4);
+        let pairs = pairs_of(&chain, 4);
         let sectors = sectors_of_sz(&chain.space);
         assert_eq!(
             sectors.iter().map(Sector::len).collect::<Vec<_>>(),
@@ -1153,7 +1136,7 @@ mod tests {
     #[test]
     fn the_half_filled_chain_multiplets_are_counted() {
         let chain = hubbard_chain(6, 1.0, 4.0, 2.0).expect("chain");
-        let pairs = pairs_of_chain(&chain, 6);
+        let pairs = pairs_of(&chain, 6);
         let sectors: Vec<Sector> = (0..=6)
             .map(|n| {
                 Sector::new(&chain.space, &[Charge::NUp(n), Charge::NDown(6 - n)]).expect("sector")
@@ -1307,7 +1290,7 @@ mod tests {
             FactorId::new(3),
             FactorId::new(4),
         );
-        let whole = Sector::new(&space, &[]).expect("sector");
+        let whole = whole_sector(&space);
         let refused = |sectors: &[Sector], pairs: &[(FactorId, FactorId)]| {
             assert!(matches!(
                 Su2::new(&space, sectors, pairs),
@@ -1346,7 +1329,7 @@ mod tests {
             n_max: 1,
         }])
         .expect("space");
-        let vacuum = Sector::new(&boson, &[]).expect("sector");
+        let vacuum = whole_sector(&boson);
         assert!(matches!(
             Su2::new(&boson, from_ref(&vacuum), &[]),
             Err(Error::InvalidInput(_))
@@ -1752,7 +1735,7 @@ mod tests {
         }
         assert!(Su2::with_tree(&space, &sectors, &objects, &sequential(4)).is_ok());
         // one object alone: no fusion, a sector of every state
-        let all = Sector::new(&space, &[]).expect("every state");
+        let all = whole_sector(&space);
         let lone =
             Su2::with_tree(&space, from_ref(&all), &objects[..1], &[]).expect("one object alone");
         assert_eq!(lone.members(0).len(), 256);

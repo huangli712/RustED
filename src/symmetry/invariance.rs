@@ -94,7 +94,7 @@ mod tests {
 
     use crate::models::hubbard_cluster;
     use crate::symmetry::build_blocks;
-    use crate::testing::{hubbard_ring, ring_symmetries, spectrum};
+    use crate::testing::{hubbard_ring, ring_symmetries, spectrum, whole_sector};
 
     /// `build_blocks` refuses a combination that is not in the table,
     /// and the invariance check tells a Hamiltonian without the symmetry
@@ -155,12 +155,7 @@ mod tests {
             .expect_err("a broken symmetry");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
         let joined = spectrum(&broken, &blocks);
-        let whole = spectrum(
-            &broken,
-            &[BlockBasis::Fock(
-                Sector::new(&broken.space, &[]).expect("sector"),
-            )],
-        );
+        let whole = spectrum(&broken, &[BlockBasis::Fock(whole_sector(&broken.space))]);
         assert_eq!(joined.len(), 256);
         let gap = max_abs_diff_real(&joined, &whole);
         assert!(gap > 1e-6, "the blocks carry the spectrum: {gap}");

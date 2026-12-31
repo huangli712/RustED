@@ -385,29 +385,13 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::hilbert::occupation;
     use crate::models::{hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster};
-    use crate::testing::spectrum;
+    use crate::testing::{modes, spectrum, whole_sector};
 
     /// The particle-number sectors of the modes of the model.
     fn particle_sectors(model: &Model) -> Vec<Sector> {
         (0..=model.space.n_factors())
             .map(|n| Sector::new(&model.space, &[Charge::NFermion(n)]).expect("sector"))
             .collect()
-    }
-
-    /// A space of `n` spinless fermionic modes.
-    fn spinless(n: usize) -> (Space, Vec<FactorId>) {
-        let ids: Vec<FactorId> = (0..n).map(FactorId::new).collect();
-        let space = Space::new(
-            ids.iter()
-                .map(|&id| Factor::Fermion {
-                    site: id.index(),
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new");
-        (space, ids)
     }
 
     /// Whether every elementary ladder operator has at most one
@@ -446,7 +430,7 @@ mod tests {
     /// again.
     #[test]
     fn zigzag_runs_until_nothing_merges() {
-        let (space, ids) = spinless(4);
+        let (space, ids) = modes(4);
         let assisted = Term::new(
             Complex::ONE,
             vec![
@@ -502,7 +486,7 @@ mod tests {
     /// per column.
     #[test]
     fn the_zigzag_leaves_one_block_per_row_and_column() {
-        let (space, ids) = spinless(5);
+        let (space, ids) = modes(5);
         let opts = PartitionOpts::default();
         let mut rng = Xorshift64::new(11);
         let pick =
@@ -665,9 +649,9 @@ mod tests {
     /// including when its partition is passed to the second phase.
     #[test]
     fn phase_one_refuses_a_foreign_sector() {
-        let (space, _) = spinless(1);
+        let (space, _) = modes(1);
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
-        let sectors = [Sector::new(&space, &[]).expect("sector")];
+        let sectors = [whole_sector(&space)];
         let h = Expr::default();
         let opts = PartitionOpts::default();
         assert!(matches!(
@@ -682,7 +666,7 @@ mod tests {
     /// states, even across the sectors, for either kind of operator.
     #[test]
     fn phase_one_merges_each_column_before_joining_states() {
-        let (space, ids) = spinless(1);
+        let (space, ids) = modes(1);
         let sectors = [1, 0].map(|n| Sector::new(&space, &[Charge::NFermion(n)]).expect("sector"));
         let create = Expr::new(Complex::ONE, vec![Elem::Create(ids[0])]);
         let cancel = create.clone()
@@ -704,7 +688,7 @@ mod tests {
     /// remainder of a small term between two large ones is a leak.
     #[test]
     fn phase_one_checks_only_surviving_leaks() {
-        let (space, ids) = spinless(1);
+        let (space, ids) = modes(1);
         let vacuum = [Sector::new(&space, &[Charge::NFermion(0)]).expect("sector")];
         let create = |z| Expr::new(Complex::from(z), vec![Elem::Create(ids[0])]);
         let big = 2f64.powi(54);
@@ -715,7 +699,7 @@ mod tests {
         connected_components(&space, &vacuum, &cancel, &opts).expect("no leak");
         let leak = create(big) + create(1.0) - create(big);
         // The same compensated remainder must survive inside the union.
-        let all = Sector::new(&space, &[]).expect("sector");
+        let all = whole_sector(&space);
         let table = leak.transitions(&space, &all, &all, 0.0).expect("table");
         assert_eq!(table.len(), 1);
         assert_eq!(table.entries()[0].value, Complex::ONE);
@@ -731,7 +715,7 @@ mod tests {
     /// an operator that does not act on the indicated factor.
     #[test]
     fn phase_one_validates_the_operators_before_application() {
-        let (space, ids) = spinless(1);
+        let (space, ids) = modes(1);
         let vacuum = [Sector::new(&space, &[Charge::NFermion(0)]).expect("sector")];
         for bad in [
             Expr::new(Complex::from(f64::NAN), vec![Elem::Annihilate(ids[0])]),
@@ -865,7 +849,7 @@ mod tests {
     /// either direction afterwards.
     #[test]
     fn zigzag_merges_conflicting_blocks() {
-        let space = space_of_three_modes();
+        let space = modes(3).0;
         let conditional = Expr::from_terms(vec![
             Term::new(
                 Complex::ONE,
@@ -911,19 +895,5 @@ mod tests {
         };
         let fock: Vec<BlockBasis> = sectors.iter().cloned().map(BlockBasis::Fock).collect();
         assert_eq!(spectrum(&closed.blocks()), spectrum(&fock));
-    }
-
-    /// A space of three fermionic modes.
-    fn space_of_three_modes() -> Space {
-        Space::new(
-            (0..3)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new")
     }
 }

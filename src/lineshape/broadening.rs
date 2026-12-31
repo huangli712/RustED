@@ -112,14 +112,8 @@ mod tests {
     use fir::toml::Table;
 
     use fir::math::{gaussian, lorentzian, trapezoid};
-    use fir::toml::parse;
 
-    use crate::testing::{entry, number, numbers, tables};
-
-    /// The fixture of SciPy, `tests/fixtures/lineshape.toml`.
-    fn lineshape() -> Table {
-        parse(include_str!("../../tests/fixtures/lineshape.toml")).expect("lineshape.toml")
-    }
+    use crate::testing::{entry, fixture, number, numbers, tables};
 
     /// A case of the fixture: its Voigt profile, its regular grid and
     /// the values of SciPy on it.
@@ -138,7 +132,7 @@ mod tests {
     /// The Voigt profile agrees with the profile of SciPy.
     #[test]
     fn the_voigt_profile_agrees_with_scipy() {
-        let data = lineshape();
+        let data = fixture!("lineshape.toml");
         let cases = tables(entry(&data, "voigt"));
         assert_eq!(cases.len(), 2);
         let mut worst: f64 = 0.0;
@@ -168,7 +162,7 @@ mod tests {
         }
         assert!(worst <= 1e-4, "against the Gaussian on |x| <= 3: {worst:e}");
         // the exact profile parts from the Gaussian at `x = 3` already
-        let data = lineshape();
+        let data = fixture!("lineshape.toml");
         let (_, grid, values) = voigt_case(&tables(entry(&data, "voigt"))[0]);
         let k = 220;
         let relative =
@@ -202,7 +196,7 @@ mod tests {
     /// area of the reference of SciPy the same way.
     #[test]
     fn the_voigt_profile_is_of_unit_integral() {
-        let data = lineshape();
+        let data = fixture!("lineshape.toml");
         let cases = tables(entry(&data, "area"));
         assert_eq!(cases.len(), 2);
         for case in cases {

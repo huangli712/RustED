@@ -309,9 +309,7 @@ mod tests {
 
     use std::slice::from_ref;
 
-    use fir::rng::{Rng, Xorshift64};
-
-    use fir::linalg::slice_norm;
+    use fir::rng::Xorshift64;
 
     use crate::dense::MatrixExt;
     use crate::diagonalization::DiagonalizationOpts;
@@ -328,20 +326,9 @@ mod tests {
     use crate::models::{hubbard_dimer, hubbard_lattice};
     use crate::operators::constant;
     use crate::testing::{
-        column_matrix, fermions, fock_blocks, hubbard, matrices_close, modes, ring_translation,
+        column_matrix, fermions, fock_blocks, hubbard, matrices_close, modes, random_unit,
+        ring_translation, whole_block, whole_sector,
     };
-
-    /// A pseudo-random vector of the unit norm.
-    fn drawn(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
-        let mut v: Vec<Complex> = (0..n)
-            .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
-            .collect();
-        let factor = slice_norm(&v).recip();
-        for z in v.iter_mut() {
-            *z = z.scale(factor);
-        }
-        v
-    }
 
     /// The Bell states `(|01> + |10>) / sqrt 2` of two modes and
     /// `(|010> + |101>) / sqrt 2` of three modes reduce one mode to a
@@ -354,7 +341,7 @@ mod tests {
     fn bell_states_reduce_to_maximally_mixed_states() {
         let root = Complex::from(FRAC_1_SQRT_2);
         let space = modes(3).0;
-        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let basis = BlockBasis::Fock(whole_sector(&space));
         // the states `1` and `2` of two modes, the states `2` and `5`
         // of three modes, with the spectrum of the reduction
         let cases: &[(&[usize], &[usize], &[f64])] = &[
@@ -391,7 +378,7 @@ mod tests {
     fn three_level_factors_reduce_like_two_level_ones() {
         let space =
             Space::new((0..2).map(|site| Factor::Spin { site, s2: 2 }).collect()).expect("space");
-        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let basis = BlockBasis::Fock(whole_sector(&space));
         let mut psi = DenseMat::zeros_shape(space.dim(), 1);
         for packed in [0usize, 10usize] {
             let row = basis
@@ -456,7 +443,7 @@ mod tests {
         let diagonalized = diagonalize(
             &h,
             &space,
-            &[BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))],
+            &whole_block(&space),
             &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
@@ -527,7 +514,7 @@ mod tests {
     fn invalid_requests_are_refused() {
         let space = modes(2).0;
         let m0 = FactorId::new(0);
-        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let basis = BlockBasis::Fock(whole_sector(&space));
         let psi = DenseMat::zeros_shape(4, 1);
         let refused = |found: Result<DenseMat, Error>, message: &str| {
             assert!(
@@ -724,7 +711,7 @@ mod tests {
                 + Expr::new(Complex::from(d), vec![Elem::Annihilate(mode)])
                 + Expr::new(Complex::from(d), vec![Elem::Create(mode)]);
         }
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let (values, vectors) =
             eigh(&h.assemble(&space, &sector, &sector, 0.0).expect("matrix")).expect("eigh");
         let psi = column_matrix(
@@ -757,7 +744,7 @@ mod tests {
     fn the_sign_counts_the_occupied_environment_modes_below() {
         let root = Complex::from(FRAC_1_SQRT_2);
         let space = modes(4).0;
-        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let basis = BlockBasis::Fock(whole_sector(&space));
         let system = [FactorId::new(3)];
         // the occupied environment modes and the sign of the reduction
         let cases: &[(&[usize], f64)] = &[
@@ -792,9 +779,7 @@ mod tests {
     fn the_state_reduces_like_the_matrix_on_a_fock_block() {
         let (space, _) = hubbard(3, 1.0, 2.0, 0.0);
         let mut blocks = fock_blocks(&space);
-        blocks.push(BlockBasis::Fock(
-            Sector::new(&space, &[]).expect("the whole space"),
-        ));
+        blocks.push(BlockBasis::Fock(whole_sector(&space)));
         assert_eq!(blocks.len(), 8);
         assert_eq!(blocks[7].len(), 64);
         let systems: [&[FactorId]; 3] = [
@@ -805,7 +790,7 @@ mod tests {
         let mut rng = Xorshift64::new(41);
         for system in systems {
             for basis in &blocks {
-                let psi = drawn(basis.len(), &mut rng);
+                let psi = random_unit(basis.len(), &mut rng);
                 let expected = reduced_ensemble(
                     &space,
                     system,
@@ -851,7 +836,7 @@ mod tests {
                 let projection = translation.projection(momentum).expect("projection");
                 let reference = projection.clone();
                 let basis = BlockBasis::Projected(projection);
-                let psi = drawn(basis.len(), &mut rng);
+                let psi = random_unit(basis.len(), &mut rng);
                 let expected = reduced_ensemble(
                     &space,
                     system,

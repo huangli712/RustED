@@ -266,10 +266,9 @@ mod tests {
     use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
     use crate::blocks::BlockBasis;
-    use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, State};
 
-    use crate::testing::{eigenvalues_close, hubbard_ring, spectrum};
+    use crate::testing::{assert_columns_orthonormal, eigenvalues_close, hubbard_ring, spectrum};
 
     /// The rotation by one site of the modes of a ring of `sites`
     /// sites.
@@ -312,18 +311,6 @@ mod tests {
             start += projection.len();
         }
         whole
-    }
-
-    /// Whether the columns of the projections are orthonormal.
-    fn assert_unitary(projections: &[Projection], tolerance: f64) {
-        let whole = stacked(projections);
-        let product = whole.adjoint().matmul(&whole);
-        for row in 0..product.nrows() {
-            for column in 0..product.ncols() {
-                let expected = f64::from(row == column);
-                assert!((product.get(row, column) - Complex::from(expected)).abs() < tolerance);
-            }
-        }
     }
 
     /// The sign of the permutation of the occupied modes `2 site`
@@ -525,7 +512,7 @@ mod tests {
                 "{value:?}"
             );
         }
-        assert_unitary(&partners, 1e-14);
+        assert_columns_orthonormal(&stacked(&partners), 1e-14);
         // the rotation by `pi / 2` turns `x` into `i y` and `y` into `i x`
         let rotation = Translation::new(&model.space, &sector, &rotation_of(4)).expect("rotation");
         for (source, target, phase) in [
@@ -609,7 +596,7 @@ mod tests {
             projections.iter().map(Projection::len).collect::<Vec<_>>(),
             vec![38, 30, 38, 30, 66, 66, 66, 66]
         );
-        assert_unitary(&projections, 1e-13);
+        assert_columns_orthonormal(&stacked(&projections), 1e-13);
         let blocks: Vec<BlockBasis> = projections
             .iter()
             .cloned()

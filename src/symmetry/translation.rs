@@ -313,13 +313,13 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use crate::blocks::BlockBasis;
-    use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Spin};
     use crate::models::Model;
 
     use crate::dense::eigh;
-    use crate::models::hubbard_cluster;
-    use crate::testing::{eigenvalues_close, modes, spectrum};
+    use crate::testing::{
+        assert_columns_orthonormal, eigenvalues_close, hubbard_ring, modes, spectrum, whole_sector,
+    };
 
     /// Even a closed identity map cannot change the meaning of a state.
     #[test]
@@ -328,21 +328,12 @@ mod tests {
         let space = modes(1).0;
         // Dropping the second mode would send 2 to 0 without a return path.
         for other in [spin, modes(2).0] {
-            let sector = Sector::new(&other, &[]).expect("sector");
+            let sector = whole_sector(&other);
             assert!(matches!(
                 Translation::new(&space, &sector, &[FactorId::new(0)]),
                 Err(Error::InvalidInput(_))
             ));
         }
-    }
-
-    /// A ring of `sites` Hubbard sites with the nearest-neighbour
-    /// hopping `t`, the interaction `u` and the chemical potential `mu`.
-    fn ring(sites: usize, t: f64, u: f64, mu: f64) -> Model {
-        let eps = vec![0.0; sites];
-        let interactions = vec![u; sites];
-        let bonds: Vec<(usize, usize, f64)> = (0..sites).map(|i| (i, (i + 1) % sites, t)).collect();
-        hubbard_cluster(sites, &eps, &bonds, &interactions, mu).expect("ring")
     }
 
     /// The translation by one site of the modes of a Hubbard `model`
@@ -359,26 +350,12 @@ mod tests {
             .collect()
     }
 
-    /// Whether the columns of the projection are orthonormal.
-    fn assert_unitary(projection: &Projection, tolerance: f64) {
-        let product = projection
-            .transform()
-            .adjoint()
-            .matmul(projection.transform());
-        for row in 0..product.nrows() {
-            for col in 0..product.ncols() {
-                let expected = f64::from(row == col);
-                assert!((product.get(row, col) - Complex::from(expected)).abs() < tolerance);
-            }
-        }
-    }
-
     /// A single particle of the 4-site ring: the two orbits (spin up
     /// and spin down) give the Bloch states
     /// `|k> = (1/2) sum_j e^{-i k j} |j>` in every momentum sector.
     #[test]
     fn single_particles_are_bloch_states() {
-        let model = ring(4, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let sector = Sector::new(&model.space, &[Charge::NFermion(1)]).expect("sector");
         let translation =
             Translation::new(&model.space, &sector, &by_one_site(&model, 4)).expect("translation");
@@ -402,7 +379,7 @@ mod tests {
                 "{value:?} vs {expected:?}"
             );
         }
-        assert_unitary(&projection, 1e-14);
+        assert_columns_orthonormal(&projection.transform(), 1e-14);
     }
 
     /// The orbits by their period and stabilizer sign: the two
@@ -412,7 +389,7 @@ mod tests {
     /// and lies at `k = 0` and `pi` only.
     #[test]
     fn the_orbit_momenta_follow_period_and_sign() {
-        let model = ring(4, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         // two spin-up particles: six states in two orbits
         let sector =
             Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(0)]).expect("sector");
@@ -450,7 +427,7 @@ mod tests {
         assert!((value - Complex::from(FRAC_1_SQRT_2)).abs() < 1e-15);
         let value = projection.transform().get(at(0b0100_0100), 1);
         assert!((value - Complex::new(0.0, -FRAC_1_SQRT_2)).abs() < 1e-15);
-        assert_unitary(&projection, 1e-14);
+        assert_columns_orthonormal(&projection.transform(), 1e-14);
         // the alternating state `|down_0 up_1 down_2 up_3>`
         let sector =
             Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
@@ -477,7 +454,7 @@ mod tests {
     /// states, and the spectra at `k` and `-k` coincide.
     #[test]
     fn the_momentum_blocks_carry_the_whole_spectrum() {
-        let model = ring(6, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(6, 1.0, 4.0, 2.0);
         let sector =
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
         assert_eq!(sector.len(), 400);
@@ -495,7 +472,7 @@ mod tests {
             let BlockBasis::Projected(projection) = block else {
                 unreachable!("the blocks are projected");
             };
-            assert_unitary(projection, 1e-13);
+            assert_columns_orthonormal(projection.transform(), 1e-13);
         }
         let whole = spectrum(&model, &[BlockBasis::Fock(sector.clone())]);
         let union = spectrum(&model, &blocks);
@@ -519,7 +496,7 @@ mod tests {
     #[test]
     #[ignore = "heavy: a block of 4900 states and eight dense momentum blocks"]
     fn momentum_blocks_of_the_half_filled_eight_site_ring() {
-        let model = ring(8, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(8, 1.0, 4.0, 2.0);
         let sector =
             Sector::new(&model.space, &[Charge::NUp(4), Charge::NDown(4)]).expect("sector");
         assert_eq!(sector.len(), 4900);
@@ -556,7 +533,7 @@ mod tests {
             let BlockBasis::Projected(projection) = block else {
                 unreachable!("the blocks are projected");
             };
-            assert_unitary(projection, 1e-12);
+            assert_columns_orthonormal(projection.transform(), 1e-12);
             let hamiltonian = model
                 .hamiltonian
                 .assemble_projected(&model.space, block, block, 0.0)
@@ -589,7 +566,7 @@ mod tests {
     /// translation, and a momentum index beyond the order are refused.
     #[test]
     fn images_of_the_wrong_length_or_not_a_permutation_and_an_unclosed_sector_are_refused() {
-        let model = ring(4, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let sector = Sector::new(&model.space, &[Charge::NUp(1)]).expect("sector");
         let image = by_one_site(&model, 4);
         let refused = |image: &[FactorId]| {
@@ -620,7 +597,7 @@ mod tests {
             },
         ])
         .expect("space");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         assert!(matches!(
             Translation::new(&space, &sector, &[FactorId::new(0), FactorId::new(0)]),
             Err(Error::InvalidInput(_))
@@ -737,7 +714,7 @@ mod tests {
             assert_eq!(*transform, *cloned.transform());
             let dense_form = expected(&translation, momentum);
             assert_eq!(*transform, dense_form);
-            assert_unitary(&projection, 1e-13);
+            assert_columns_orthonormal(&projection.transform(), 1e-13);
             // the states held are those of the orbits of the momentum
             let mut states: Vec<State> = sector
                 .states()
@@ -777,8 +754,8 @@ mod tests {
     #[test]
     fn the_structured_projections_are_the_dense_ones() {
         let hubbard = [
-            (4usize, ring(4, 1.0, 4.0, 2.0)),
-            (6, ring(6, 1.0, 4.0, 2.0)),
+            (4usize, hubbard_ring(4, 1.0, 4.0, 2.0)),
+            (6, hubbard_ring(6, 1.0, 4.0, 2.0)),
         ];
         for (sites, model) in &hubbard {
             let image = by_one_site(model, *sites);

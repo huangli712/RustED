@@ -309,6 +309,7 @@ mod tests {
     use crate::symmetry::TimeReversal;
 
     use crate::models::{heisenberg_lattice, hubbard_lattice};
+    use crate::testing::whole_sector;
 
     /// The sector of the `charges` of the space of the `model`.
     fn sector(model: &Model, charges: &[Charge]) -> Sector {
@@ -424,7 +425,7 @@ mod tests {
         };
         for (sites, square) in [(3, -1.0), (2, 1.0)] {
             let space = chain(sites);
-            let whole = Sector::new(&space, &[]).expect("sector");
+            let whole = whole_sector(&space);
             let spins: Vec<FactorId> = (0..sites).map(FactorId::new).collect();
             let tr = TimeReversal::new(&space, &whole, &[], &spins).expect("time reversal");
             assert_eq!(tr.squares_to(), square);
@@ -495,7 +496,7 @@ mod tests {
             Factor::Spin { site: 2, s2: 2 },
         ])
         .expect("space");
-        let whole = Sector::new(&space, &[]).expect("sector");
+        let whole = whole_sector(&space);
         let new = |spins: &[FactorId]| TimeReversal::new(&space, &whole, &[], spins);
         assert!(refused(
             new(&[FactorId::new(0)]),

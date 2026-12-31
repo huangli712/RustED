@@ -274,15 +274,9 @@ mod tests {
     use crate::operators::spin_dot;
     use crate::symmetry::su2::coupled_total_squared;
     use crate::symmetry::{particle_hole, spin_inversion};
-    use crate::testing::{hubbard_ring, ring_symmetries, spectrum, square, translations};
-
-    /// The spectrum of the whole space of the `model`.
-    fn whole_spectrum(model: &Model) -> Vec<f64> {
-        let whole = vec![BlockBasis::Fock(
-            Sector::new(&model.space, &[]).expect("sector"),
-        )];
-        spectrum(model, &whole)
-    }
+    use crate::testing::{
+        hubbard_ring, ring_symmetries, spectrum, square, translations, whole_spectrum,
+    };
 
     /// The union of the spectra of the `blocks` of the `model` is the
     /// `full` spectrum of its whole space.

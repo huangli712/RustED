@@ -352,7 +352,7 @@ mod tests {
     use fir::linalg::DenseMat;
     use fir::rng::{Rng, Xorshift64};
 
-    use fir::math::{max_abs_diff, max_abs_diff_real};
+    use fir::math::max_abs_diff_real;
 
     use crate::assembly::Action;
     use crate::blocks::{BlockBasis, Transform};
@@ -362,13 +362,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::models::{hubbard_lattice, hubbard_peierls};
-    use crate::testing::{square, translations};
-
-    /// The largest distance of two matrices of the same shape.
-    fn distance(a: &DenseMat, b: &DenseMat) -> f64 {
-        assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
-        max_abs_diff(a.as_slice(), b.as_slice())
-    }
+    use crate::testing::{deviation, square, translations, whole_sector};
 
     /// The matrix of the `action` on its block, column by column.
     fn matrix_of(action: &Action<'_>) -> DenseMat {
@@ -421,7 +415,7 @@ mod tests {
                 let transform = projection.transform();
                 let gram = transform.adjoint().matmul(transform);
                 assert!(
-                    distance(&gram, &DenseMat::identity(144)) < 1e-13,
+                    deviation(&gram, &DenseMat::identity(144)) < 1e-13,
                     "({kx}, {ky})"
                 );
                 let basis = BlockBasis::Projected(projection);
@@ -548,7 +542,7 @@ mod tests {
                 assert_eq!((action.dim(), action.states()), (n, 1296));
                 assert_eq!(action.lifted_bytes(), Some(1296 * 2 * size_of::<Complex>()));
                 let found = matrix_of(&action);
-                let error = distance(&found, &expected);
+                let error = deviation(&found, &expected);
                 assert!(error < 1e-13, "({kx}, {ky}): {error:e}");
                 let diagonal = action.diagonal();
                 assert_eq!(diagonal.len(), n);
@@ -712,7 +706,7 @@ mod tests {
             Factor::Spin { site: 0, s2: 1 },
         ];
         let space = Space::new(factors).expect("space");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let identity: Vec<FactorId> = (0..5).map(FactorId::new).collect();
         let moving: Vec<FactorId> = [4, 1, 2, 3, 0].map(FactorId::new).to_vec();
         assert!(refused(

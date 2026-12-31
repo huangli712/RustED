@@ -238,8 +238,6 @@ mod tests {
     use super::*;
     use std::slice::from_ref;
 
-    use fir::math::max_abs_diff;
-
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, Spin};
     use crate::models::{Kanamori, Model};
@@ -247,6 +245,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::models::kanamori_cluster;
     use crate::symmetry::highest::weyl;
+    use crate::testing::{deviation, fermions, whole_sector};
 
     /// The space of `n` spinful orbitals, the modes `2 a + s`.
     fn spinful(n: usize) -> (Space, Vec<SuNOrbital>) {
@@ -268,17 +267,10 @@ mod tests {
 
     /// The space of `n` spinless orbitals, the modes `a`.
     fn spinless(n: usize) -> (Space, Vec<SuNOrbital>) {
-        let factors = (0..n)
-            .map(|a| Factor::Fermion {
-                site: 0,
-                orbital: a,
-                spin: Spin::Up,
-            })
-            .collect();
         let orbitals = (0..n)
             .map(|a| SuNOrbital::Spinless(FactorId::new(a)))
             .collect();
-        (Space::new(factors).expect("space"), orbitals)
+        (fermions(n), orbitals)
     }
 
     /// The sector of `up` spin-up and `down` spin-down fermions.
@@ -294,11 +286,6 @@ mod tests {
             .enumerate()
             .map(|(basis, lambda)| (lambda.clone(), sun.dimension(block, basis)))
             .collect()
-    }
-
-    /// The largest `|a_ij - b_ij|`.
-    fn deviation(a: &DenseMat, b: &DenseMat) -> f64 {
-        max_abs_diff(a.as_slice(), b.as_slice())
     }
 
     /// The square matrix of `n` rows with `diagonal` on the diagonal.
@@ -722,7 +709,7 @@ mod tests {
             Factor::Spin { site: 1, s2: 2 },
         ])
         .expect("space");
-        let there = Sector::new(&mixed, &[]).expect("every state");
+        let there = whole_sector(&mixed);
         match SuN::new(
             &mixed,
             from_ref(&there),

@@ -77,16 +77,7 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use fir::toml::Table;
-
-    use fir::toml::parse;
-
-    use crate::testing::{along, list, number, numbers};
-
-    /// The fixture of SciPy, `tests/fixtures/lineshape.toml`.
-    fn fixture() -> Table {
-        parse(include_str!("../../tests/fixtures/lineshape.toml")).expect("lineshape.toml")
-    }
+    use crate::testing::{along, fixture, list, number, numbers};
 
     /// The distance of `found` from `expected` in tolerances: the
     /// relative error over `1e-4`, the absolute one over `1e-16` below a
@@ -104,7 +95,7 @@ mod tests {
     /// grid `x = -8 .. 8`, `y = 1e-3 .. 8`, and at `z = 1 + 0.02 i`.
     #[test]
     fn the_function_agrees_with_scipy() {
-        let data = fixture();
+        let data = fixture!("lineshape.toml");
         let (xs, ys) = (
             numbers(along(&data, &["w", "x"])),
             numbers(along(&data, &["w", "y"])),
@@ -141,7 +132,7 @@ mod tests {
     /// `w(conj z) = conj(w(-z))`.
     #[test]
     fn the_lower_half_plane_is_the_reflection() {
-        let data = fixture();
+        let data = fixture!("lineshape.toml");
         let (xs, ys) = (
             numbers(along(&data, &["w", "x"])),
             numbers(along(&data, &["w", "y"])),

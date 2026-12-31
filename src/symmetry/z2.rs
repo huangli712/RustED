@@ -224,13 +224,13 @@ mod tests {
 
     use crate::blocks::{BlockBasis, ProjectionRepr};
     use crate::dense::MatrixExt;
-    use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
+
     use crate::hilbert::{Charge, Factor, FactorId, Space, Spin};
     use crate::operators::{Elem, Expr};
 
-    use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::symmetry::transformations::{particle_hole, spin_inversion};
+    use crate::testing::{applied, spectrum_of, whole_sector};
 
     /// The eigenspaces of the symmetry of `h` on `sector` have the
     /// dimensions `(D +/- tr R) / 2`, an empty one giving the empty
@@ -269,31 +269,12 @@ mod tests {
                 symmetry.dense_projection(parity).expect("dense"),
             ));
         }
-        let reference = spectrum(space, h, &[BlockBasis::Fock(sector.clone())]);
-        let joined = spectrum(space, h, &blocks);
+        let reference = spectrum_of(h, space, &[BlockBasis::Fock(sector.clone())]);
+        let joined = spectrum_of(h, space, &blocks);
         assert_eq!(joined.len(), dim);
         for (a, b) in joined.iter().zip(&reference) {
             assert!((a - b).abs() < tol, "{a} vs {b}");
         }
-    }
-
-    /// The sorted eigenvalues of `h` on the `blocks`, the ones without a
-    /// state left out.
-    fn spectrum(space: &Space, h: &Expr, blocks: &[BlockBasis]) -> Vec<f64> {
-        let held: Vec<BlockBasis> = blocks
-            .iter()
-            .filter(|block| !block.is_empty())
-            .cloned()
-            .collect();
-        let diagonalized: Diagonalized =
-            diagonalize(h, space, &held, &DiagonalizationOpts::default()).expect("diagonalize");
-        let mut all: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        all.sort_by(f64::total_cmp);
-        all
     }
 
     /// The spin inversion on the spin-zero sectors of the 4-site
@@ -355,7 +336,7 @@ mod tests {
     fn particle_hole_squares_to_the_identity() {
         let model = hubbard_chain(1, 1.0, 4.0, 2.0).expect("model");
         let modes = [model.mode(0, Spin::Up), model.mode(0, Spin::Down)];
-        let sector = Sector::new(&model.space, &[]).expect("sector");
+        let sector = whole_sector(&model.space);
         let dim = sector.len();
         for signs in [[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0], [-1.0, -1.0]] {
             let signed: Vec<(FactorId, f64)> = modes
@@ -397,7 +378,7 @@ mod tests {
                 .collect(),
         )
         .expect("space");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let modes: Vec<(FactorId, f64)> = (0..3).map(|k| (FactorId::new(k), 1.0)).collect();
         Z2::new(&space, &sector, &particle_hole(&modes)).expect("three modes");
     }
@@ -449,13 +430,6 @@ mod tests {
             r.set(t, s, phase);
         }
         r
-    }
-
-    /// `R v`, the unitary applied to the column `v` state by state.
-    fn applied(r: &DenseMat, v: &[Complex]) -> Vec<Complex> {
-        (0..r.nrows())
-            .map(|row| (0..r.ncols()).map(|col| r.get(row, col) * v[col]).sum())
-            .collect()
     }
 
     /// The columns of the `transform` lie in the eigenspace of the
@@ -568,7 +542,7 @@ mod tests {
                 .collect(),
         )
         .expect("Space::new");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let modes: Vec<(FactorId, f64)> = (0..3).map(|k| (FactorId::new(k), 1.0)).collect();
         let symmetry = Z2::new(&space, &sector, &particle_hole(&modes)).expect("symmetry");
         assert!((0..sector.len()).any(|s| symmetry.image(s).1.im != 0.0));
