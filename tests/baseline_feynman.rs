@@ -193,7 +193,12 @@ fn average(state: &ThermalState, ops: &[Elem]) -> f64 {
 /// The number of electrons of the `sites` sites in the thermal `state`.
 fn electrons(state: &ThermalState, sites: usize) -> f64 {
     (0..sites)
-        .flat_map(|site| [state.n(mode(site, 0)), state.n(mode(site, 1))])
+        .flat_map(|site| {
+            [
+                state.occupation(mode(site, 0)),
+                state.occupation(mode(site, 1)),
+            ]
+        })
         .map(|found| found.expect("n"))
         .sum()
 }
@@ -386,13 +391,13 @@ fn the_hubbard_atom_is_analytic() {
         1e-13,
     );
     close(
-        state.n(mode(0, 0)).expect("n"),
+        state.occupation(mode(0, 0)).expect("n"),
         0.48135026415887355,
         "n_up",
         1e-14,
     );
     close(
-        state.n(mode(0, 1)).expect("n"),
+        state.occupation(mode(0, 1)).expect("n"),
         0.48135026415887355,
         "n_down",
         1e-14,
@@ -454,13 +459,13 @@ fn the_isolated_atom_has_two_poles() {
     let state = thermal(&model, 5.0);
     let (up, down) = (0.5169539952459492, 0.48304600475405085);
     close(
-        state.n(mode(0, 0)).expect("n"),
+        state.occupation(mode(0, 0)).expect("n"),
         down,
         "the weight of the pole at 0.9",
         1e-13,
     );
     close(
-        1.0 - state.n(mode(0, 0)).expect("n"),
+        1.0 - state.occupation(mode(0, 0)).expect("n"),
         up,
         "the weight of the pole at -0.5",
         1e-13,
@@ -562,7 +567,12 @@ fn the_kanamori_atom_and_dimer_at_half_filling_are_the_reference() {
             let state = thermal(&model, beta);
             let count = electrons(&state, 2 * sites);
             close(count, 2.0 * sites as f64, "the number of electrons", 1e-12);
-            close(state.n(mode(0, 0)).expect("n"), 0.5, "n_(0 up)", 1e-06);
+            close(
+                state.occupation(mode(0, 0)).expect("n"),
+                0.5,
+                "n_(0 up)",
+                1e-06,
+            );
             // `H = h + H_int`
             close(
                 state.expectation(&bare_interaction).expect("H_int").re / sites as f64,
@@ -753,7 +763,8 @@ fn holstein_values(state: &ThermalState, model: &Model, g: f64) -> [f64; 4] {
     let mut found = [0.0; 4];
     for site in 0..sites {
         let phonon = boson(model, site);
-        found[0] += state.n(mode(site, 0)).expect("n") + state.n(mode(site, 1)).expect("n");
+        found[0] += state.occupation(mode(site, 0)).expect("n")
+            + state.occupation(mode(site, 1)).expect("n");
         found[1] +=
             average(state, &[Elem::Annihilate(phonon)]) + average(state, &[Elem::Create(phonon)]);
         found[2] += average(state, &[Elem::Number(phonon)]);
@@ -1000,19 +1011,20 @@ fn the_zeeman_atom_is_the_closed_form() {
     };
     let state = thermal(&atom(1.2, 0.4, 0.5), 5.0);
     close(
-        state.n(mode(0, 0)).expect("n"),
+        state.occupation(mode(0, 0)).expect("n"),
         0.9824918459445464,
         "n_up",
         1e-12,
     );
     close(
-        state.n(mode(0, 1)).expect("n"),
+        state.occupation(mode(0, 1)).expect("n"),
         0.008084939518037642,
         "n_down",
         1e-12,
     );
     let state = thermal(&atom(0.0, 0.0, 0.3), 5.0);
-    let magnetization = state.n(mode(0, 0)).expect("n") - state.n(mode(0, 1)).expect("n");
+    let magnetization =
+        state.occupation(mode(0, 0)).expect("n") - state.occupation(mode(0, 1)).expect("n");
     close(magnetization, (0.75f64).tanh(), "n_up - n_down", 1e-12);
 }
 
@@ -1080,8 +1092,8 @@ fn the_holstein_dimer_without_coupling_is_hubbard_and_free_phonons() {
     for site in 0..2 {
         for spin in 0..2 {
             close(
-                state.n(mode(site, spin)).expect("n"),
-                hubbard.n(mode(site, spin)).expect("n"),
+                state.occupation(mode(site, spin)).expect("n"),
+                hubbard.occupation(mode(site, spin)).expect("n"),
                 "the density",
                 1e-12,
             );

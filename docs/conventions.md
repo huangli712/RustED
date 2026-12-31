@@ -4884,6 +4884,75 @@ Krylov table above.
  * `testing/reference.rs`: `none` is `zero_hybridization`, `supported`
    is `supported_vector` and `eta` is `lorentzian_half_width`.
 
+### Function names, second review (2026-12-31)
+
+A second pass over every function, the public API first. A name says what
+the function returns or checks: a count accessor starts with `n_`, a
+constructor from a value is `from_...` or the noun it builds, a check is
+`check_...`, an assertion of a test `assert_...`.
+
+| Scope | Previous | Current |
+| --- | --- | --- |
+| `thermal`, `greens` | `ThermalState::n(mode)`, `SingleParticleGreen::n(mode)` | `occupation(mode)` |
+| `xray` | `SpectralQuench::density_operator` | `density_matrix`, as `TransientState::density_matrix` |
+| `operators` | `Expr::freeze`, `with_table`, `normalize` | `frozen`, `with_transitions`, `canonical_form`; `normalize` in `vector` and `symmetry` keeps its name, it normalizes a vector or a row |
+| `blocks` | `Projection::from` | `sector()`: the sector the projection is made of, a method and not a constructor |
+| `hilbert` | `Sector::fermion_parity(space, even)` | `from_fermion_parity` |
+| `symmetry` | `DihedralGroup::project(irrep)` | `projection(irrep)`: a noun next to the constructor; the caller string of its error follows |
+| `models` | `Lattice::neighbours(site)`, `directed(site)` | `bonds(site)`, `directed_bonds(site)` |
+| `models` | `Kind::per_cell`, `volume` | `sites_per_cell`, `cell_volume` |
+| `krylov` | `Eigenpairs::iterations()` | `products()`: the count of the products of the search, beside `with_products` |
+| `greens` | `LehmannTerms::transform` | `imfreq_at`: the Matsubara transform of the terms at frequencies |
+| `greens` | `FloquetGreen::poles`, `indices` | `pole_sum`, `photon_indices`; the comment of `resolved` says `Error::InvalidInput`, as it returns |
+| `correlation` | `ConnectedTwoParticle::green` | `greens`: several functions |
+| `greens` | `moments::green_moments` | `high_frequency_moments` |
+| `atomic` | `Configuration::slater` | `slater_shells` |
+| `atomic` | `atomic_elements` | `elements` |
+| `xray` | `SpectralQuench::post`, `initial` | `post_quench`, `initial_density_matrix` |
+| `blocks` | `BlockLayout::fock()` | `is_fock()` |
+| `blocks` | `ProjectionRepr::ncolumns` | `n_columns` |
+| `blocks` | `BlockDecomposition::orthonormal`, `complete` | `check_orthonormal`, `check_complete`: they return the error of a failing check |
+| `blocks` | `ParityBasis::column_of`, `dimension` | `columns()`, `len()` |
+| `diagonalization` | `Shard::lowest`, `thermal` | `search_lowest`, `search_thermal`: the verbs, as `diagonalize_lowest` |
+| `diagonalization` | `lowest::lowest`, `generic` | `lowest_with_table`, as `ftlm_with_table`; `generic_start` |
+| `dynamics` | `fraction::continued` | `continued_fraction` |
+| `sampling` | `jackknife::stratified` | `stratified_variances` |
+| `realtime` | `history::history`, `two_time` | `history_bytes`, `two_time_bytes`, as `budget::dense_bytes` |
+| `realtime` | `Propagator::on(layout)` | `on_layout` |
+| `impurity` | `dyson::real_axis` | `real_axis_self_energy` |
+| `impurity` | `output::spectral` | `spectral_function` |
+| `impurity` | `ImpurityInput::check` | `check_needs_matrix_star`: the boolean it returns |
+| `bath` | `chain::measure_matsubara`, `measure_imtime` | `matsubara_measure`, `imtime_measure` |
+| `assembly` | `compensated::compensated` | `compensated_sum`, the `CompensatedSum` it returns |
+| `symmetry` | `Object::get`, `with` | `local_state`, `with_local_state` |
+| `symmetry` | `SuN::dense(block, a, b)` | `dense_generator` |
+| `vector` | `project(v, basis)` | `project_out`: it projects the span of `basis` out of `v` |
+| `assembly`, `krylov` | `jump::uncovered`, `jump::split`, `davidson::stuck` | `uncovered_error`, `split_error`, `not_converged`: they build an `Error` |
+
+ * The test helpers that assert are `assert_refused`
+   (`assembly/transitions.rs`, `blocks/basis.rs`), `assert_matrices_close`
+   (`assembly/dense.rs`, beside the shared `assert_close`),
+   `assert_lowest_with_vectors` (`krylov/lanczos.rs`), `assert_invalid`
+   (`models/lattice.rs`), `assert_unitary` (`symmetry/dihedral.rs`,
+   `translation.rs`, `su2.rs`), `assert_whole_levels` (`greens/low.rs`),
+   `assert_positions` (`hilbert/rank.rs`), `assert_lines_close` and
+   `assert_meets_script` (`transport/conductivity.rs`),
+   `assert_relatively_close` (`thermal/ftlm/trace.rs`),
+   `assert_compression` (`assembly/action.rs`) and `assert_product_close`
+   (`assembly/rows.rs`). The predicates that return a `bool` are
+   `is_invalid_input` (`models/hubbard.rs`), `lists_close`
+   (`dmft/bethe.rs`), `values_close` (`symmetry/su2.rs`) and
+   `unitary_matrix` (`symmetry/z2.rs`). `testing/operators.rs::hermiticity`
+   is `hermiticity_violation` and `assembly/action.rs::the_split` is
+   `timed_split`.
+ * The tests still named by a label are sentences, forty-nine of them:
+   `what_is_refused` in `atomic/configuration.rs`, `atomic/data.rs`,
+   `krylov/arnoldi.rs` and `krylov/shifted.rs` says what each refuses,
+   `fermion_signs` is `creation_and_annihilation_carry_the_jordan_wigner_signs`,
+   `fluctuation_and_dissipation` is
+   `the_susceptibility_is_the_absorption_integral`, and so on. The
+   `#[ignore]` tests keep their names.
+
 ### Type names (2026-12-31)
 
 The review of every struct name of the crate; the enums and the type

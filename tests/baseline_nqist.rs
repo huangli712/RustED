@@ -763,7 +763,7 @@ fn check_equilibrium(case: &Case, fixture: &Table) {
     close(state.energy(), found[2], "<H>", tolerance);
     for m in 0..2 * norb {
         close(
-            state.n(FactorId::new(m)).expect("the occupation"),
+            state.occupation(FactorId::new(m)).expect("the occupation"),
             found[3 + m],
             "the occupation",
             tolerance,

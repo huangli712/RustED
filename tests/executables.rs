@@ -437,7 +437,7 @@ fn impurity_is_the_library(args: &[&str]) {
     );
     let expected: Vec<f64> = modes
         .iter()
-        .map(|&mode| state.n(mode).expect("an occupation"))
+        .map(|&mode| state.occupation(mode).expect("an occupation"))
         .collect();
     close_vectors(&out.numbers("occupation"), &expected, "the occupations");
     if let Some(boson) = phonon {

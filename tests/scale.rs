@@ -1004,7 +1004,7 @@ fn su2_l8_block() {
     let block = blocks
         .iter()
         .find(|block| {
-            matches!(block, BlockBasis::Projected(projection) if projection.from().len() == 4900 && projection.len() == 1764)
+            matches!(block, BlockBasis::Projected(projection) if projection.sector().len() == 4900 && projection.len() == 1764)
         })
         .expect("the S = 0 block");
     println!(
