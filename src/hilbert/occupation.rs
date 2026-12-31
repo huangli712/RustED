@@ -162,7 +162,7 @@ mod tests {
 
     use crate::hilbert::{Sector, Spin};
 
-    use crate::testing::modes;
+    use crate::testing::{modes, whole_sector};
 
     /// A single group at zero and at its full occupation is the vacuum
     /// and the full band.
@@ -186,7 +186,7 @@ mod tests {
         let sector = Sector::from_occupations(&space, &groups).expect("sector");
         assert_eq!(sector.len(), binomial(3, 2) * binomial(3, 1));
         // the states of the whole space carrying the occupations
-        let all = Sector::new(&space, &[]).expect("all");
+        let all = whole_sector(&space);
         let expected: Vec<State> = all
             .states()
             .iter()

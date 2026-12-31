@@ -239,9 +239,7 @@ mod tests {
     use super::*;
     use std::iter::repeat_n;
 
-    use crate::hilbert::Sector;
-
-    use crate::testing::{eigenvalues_close, whole_spectrum};
+    use crate::testing::{eigenvalues_close, whole_sector, whole_spectrum};
 
     /// The energies
     /// `E_J = (j_ex / 2) [J (J + 1) - S_1 (S_1 + 1) - S_2 (S_2 + 1)]`
@@ -528,7 +526,7 @@ mod tests {
                 .collect(),
         )
         .expect("space");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         let xx_block = xx
             .hamiltonian
             .assemble(&xx.space, &sector, &sector, 0.0)
@@ -555,7 +553,7 @@ mod tests {
                 .collect(),
         )
         .expect("space");
-        let sector = Sector::new(&space, &[]).expect("sector");
+        let sector = whole_sector(&space);
         // `S^x`, `S^y` and `S^z` of a spin as lists of a coefficient and
         // an element
         let x = |id| {

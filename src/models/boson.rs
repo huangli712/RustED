@@ -89,10 +89,9 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use crate::blocks::BlockBasis;
-    use crate::hilbert::Sector;
 
     use crate::dense::eigh;
-    use crate::testing::{eigenvalues_close, spectrum};
+    use crate::testing::{eigenvalues_close, spectrum, whole_sector};
 
     /// The eigenvalues of the dense matrix of the spin-boson model built
     /// from the boson matrix elements `b |n> = sqrt(n) |n - 1>`, a block
@@ -160,7 +159,7 @@ mod tests {
                     lambda: lambda.clone(),
                 })
                 .expect("model");
-                let sector = Sector::new(&model.space, &[]).expect("sector");
+                let sector = whole_sector(&model.space);
                 let found = spectrum(&model, &[BlockBasis::Fock(sector)]);
                 let expected = reference(spin, n_max, &omega, &lambda);
                 assert_eq!(found.len(), expected.len());

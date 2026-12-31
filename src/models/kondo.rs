@@ -187,7 +187,7 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::hilbert::{Charge, Sector};
 
-    use crate::testing::{deviation, eigenvalues_close, hamiltonian_block, spectrum};
+    use crate::testing::{deviation, eigenvalues_close, hamiltonian_block, spectrum, whole_sector};
 
     /// The sorted eigenvalues of the Hamiltonian of the `model` in the
     /// sector of the `charges`.
@@ -331,7 +331,7 @@ mod tests {
             expected.extend(dimer.iter().map(|&e| e + energy));
         }
         expected.sort_by(f64::total_cmp);
-        let sector = Sector::new(&model.space, &[]).expect("sector");
+        let sector = whole_sector(&model.space);
         let found = spectrum(&model, &[BlockBasis::Fock(sector)]);
         assert_eq!(found.len(), 128);
         assert!(eigenvalues_close(&found, &expected, 1e-12), "{found:?}");

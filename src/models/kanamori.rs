@@ -229,15 +229,14 @@ pub(super) fn kanamori_offdiag_terms(norb: usize, j: f64) -> Vec<Term> {
 mod tests {
     use super::*;
 
-    use crate::hilbert::Sector;
-
     use crate::models::hubbard_cluster;
+    use crate::testing::whole_sector;
 
     /// Largest distance between the two expressions on the full space.
     fn distance(a: &Model, b: &Model) -> f64 {
         // The orbital and site labels can differ for the same mode ordering.
-        let left = Sector::new(&a.space, &[]).expect("sector");
-        let right = Sector::new(&b.space, &[]).expect("sector");
+        let left = whole_sector(&a.space);
+        let right = whole_sector(&b.space);
         assert_eq!(left.states(), right.states());
         let x = a
             .hamiltonian

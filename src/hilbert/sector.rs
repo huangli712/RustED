@@ -188,7 +188,7 @@ mod tests {
     use crate::hilbert::Spin;
 
     use crate::models::hubbard_chain;
-    use crate::testing::{mixed, modes, space};
+    use crate::testing::{mixed, modes, space, whole_sector};
 
     /// Identical bits can stand for a fermion or a local spin. A new
     /// space with the same factors, on the other hand, is compatible.
@@ -196,8 +196,8 @@ mod tests {
     fn sector_identity_includes_the_factor_layout() {
         let fermion = modes(1).0;
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("spin");
-        let original = Sector::new(&fermion, &[]).expect("sector");
-        let other = Sector::new(&spin, &[]).expect("spin sector");
+        let original = whole_sector(&fermion);
+        let other = whole_sector(&spin);
         let rebuilt = Sector::from_states(&modes(1).0, vec![1, 0]).expect("states");
         assert_eq!(original.states(), other.states());
         assert_eq!(original, rebuilt);

@@ -115,12 +115,11 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use crate::hilbert::Sector;
     use crate::models::SpinBoson;
 
     use crate::dense::eigh;
     use crate::models::{hubbard_cluster, spin_boson_model};
-    use crate::testing::{eigenvalues_close, whole_spectrum};
+    use crate::testing::{eigenvalues_close, whole_sector, whole_spectrum};
 
     /// The eigenvalues of the dense matrix of the Holstein cluster built
     /// from the phonon matrix elements `b |m> = sqrt(m) |m - 1>` on the
@@ -135,7 +134,7 @@ mod tests {
         n_max: usize,
     ) -> Vec<f64> {
         let sites = g.len();
-        let all = Sector::new(&cluster.space, &[]).expect("sector");
+        let all = whole_sector(&cluster.space);
         let k = cluster
             .hamiltonian
             .assemble(&cluster.space, &all, &all, 0.0)

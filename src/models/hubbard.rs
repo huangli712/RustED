@@ -208,7 +208,7 @@ mod tests {
     use crate::hilbert::{Charge, Sector, Spin};
 
     use crate::models::tj::tj_lattice;
-    use crate::testing::{hamiltonian_block, hermiticity_violation, spectrum};
+    use crate::testing::{hamiltonian_block, hermiticity_violation, spectrum, whole_sector};
 
     /// Whether a request is refused as an invalid input.
     fn is_invalid_input<T>(result: Result<T, Error>) -> bool {
@@ -269,7 +269,7 @@ mod tests {
                 ],
             ),
         ]);
-        let all = Sector::new(&dimer.space, &[]).expect("sector");
+        let all = whole_sector(&dimer.space);
         let a = dimer
             .hamiltonian
             .transitions(&dimer.space, &all, &all, 0.0)
