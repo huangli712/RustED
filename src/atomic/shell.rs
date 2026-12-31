@@ -166,7 +166,7 @@ mod tests {
     /// `l (l + 1)`: `L_-` is the adjoint of `L_+` and `L_z` is
     /// Hermitian.
     #[test]
-    fn the_angular_momentum_obey_the_commutation_relations() {
+    fn the_angular_momentum_algebra_holds() {
         for l in 0..5 {
             let AngularMomentum {
                 z: lz,

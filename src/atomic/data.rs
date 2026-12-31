@@ -45,7 +45,7 @@ impl Table {
 
 /// The symbols of the elements of the table, in the order of the
 /// alphabet.
-pub fn atomic_elements() -> &'static [&'static str] {
+pub fn elements() -> &'static [&'static str] {
     &table().symbols
 }
 
@@ -287,7 +287,7 @@ mod tests {
     fn the_whole_table_parses() {
         let table = parse(TEXT).expect("the table is well formed");
         assert_eq!(table.elements.len(), 62);
-        assert_eq!(atomic_elements(), table.symbols.as_slice());
+        assert_eq!(elements(), table.symbols.as_slice());
         let (mut keys, mut edges) = (0, 0);
         for element in &table.elements {
             let found = configurations(element.name).expect("the keys");
@@ -320,7 +320,7 @@ mod tests {
                     element.name,
                     record.key
                 );
-                found.slater().expect("the shells");
+                found.slater_shells().expect("the shells");
             }
             for record in &element.edges {
                 // every edge pairs an energy with a width
@@ -458,7 +458,7 @@ mod tests {
     /// An element, a configuration or an edge the table does not hold
     /// gives `Error::InvalidInput`.
     #[test]
-    fn what_is_refused() {
+    fn unknown_names_are_refused() {
         for found in [
             configuration_of("Xx", "3d8"),
             configuration_of("Ni", "3p8"),

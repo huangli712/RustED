@@ -275,7 +275,7 @@ mod tests {
     /// `(a + t) / 2 - zeta / 4 +- sqrt((a - t + zeta / 2)^2 + 6 zeta^2) / 2`
     /// with `a = 6 Dq` and `t = - 4 Dq`.
     #[test]
-    fn the_d1_ion_in_a_cubic_field_with_the_spin_orbit_coupling() {
+    fn the_d1_ion_levels_match_the_closed_form() {
         for (ten_dq, zeta) in [
             (2.5, 0.0),
             (2.5, 0.37),

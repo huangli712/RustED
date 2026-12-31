@@ -25,7 +25,7 @@ pub use slater::{ShellPair, SlaterShell, SlaterShells};
 pub use wybourne::Wybourne;
 
 pub use angular::{clebsch_gordan, gaunt, wigner_3j};
-pub use data::{atomic_elements, configuration_of, configurations, edge, edge_lines};
+pub use data::{configuration_of, configurations, edge, edge_lines, elements};
 pub use field::crystal_field;
 pub use shell::{angular_momentum, jj_basis, spin_orbit};
 pub use wybourne::crystal_field_wybourne;

@@ -53,7 +53,7 @@ impl Configuration {
     /// Returns `Error::InvalidInput` for a number of shells out of one
     /// to three and for a list of Slater integrals longer than the full
     /// one.
-    pub fn slater(&self) -> Result<SlaterShells, Error> {
+    pub fn slater_shells(&self) -> Result<SlaterShells, Error> {
         let (flat, _) = self.padded("slater")?;
         let l = &self.orbitals;
         let mut at = 0;
@@ -90,9 +90,9 @@ impl Configuration {
     /// value a model fixes otherwise, by `with_f0`.
     ///
     /// # Errors
-    /// Returns the errors of `slater` and of `CoulombTensor::from_slater`.
+    /// Returns the errors of `slater_shells` and of `CoulombTensor::from_slater`.
     pub fn coulomb(&self, scale: f64) -> Result<CoulombTensor, Error> {
-        let mut shells = self.slater()?;
+        let mut shells = self.slater_shells()?;
         let direct = shells
             .shells
             .iter_mut()
@@ -115,7 +115,7 @@ impl Configuration {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a number of values other than
-    /// the number of shells, and the errors of `slater` on the list.
+    /// the number of shells, and the errors of `slater_shells` on the list.
     pub fn with_f0(&self, f0: &[f64]) -> Result<Configuration, Error> {
         let refuse = |what: String| Error::InvalidInput(format!("Configuration::with_f0: {what}"));
         let count = self.orbitals.len();
@@ -239,7 +239,7 @@ mod tests {
     fn the_list_is_cut_as_the_rule_says() {
         let ni = configuration_of("Ni", "3d8_2p5")
             .expect("Ni 3d8_2p5")
-            .slater()
+            .slater_shells()
             .expect("the shells");
         assert_eq!(
             ni.shells,
@@ -266,7 +266,7 @@ mod tests {
 
         let fe = configuration_of("Fe", "3d0_4p1_2p5")
             .expect("Fe")
-            .slater()
+            .slater_shells()
             .expect("the shells");
         assert_eq!(
             fe.shells,
@@ -311,7 +311,7 @@ mod tests {
 
         let ce = configuration_of("Ce", "4f2_2p5")
             .expect("Ce")
-            .slater()
+            .slater_shells()
             .expect("the shells");
         assert_eq!(
             ce.shells,
@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(replaced.element, ni.element);
         assert_eq!(replaced.orbitals, ni.orbitals);
         assert_eq!(ni.slater.len(), 7, "the record itself is not touched");
-        let shells = replaced.slater().expect("the shells");
+        let shells = replaced.slater_shells().expect("the shells");
         assert_eq!(shells.shells[0].f[0], 1.0);
         assert_eq!(shells.shells[1].f, [2.0, 0.0]);
 
@@ -416,19 +416,22 @@ mod tests {
     /// A list too long, more shells than the rule knows, and a wrong
     /// number of `F^0` give `Error::InvalidInput`.
     #[test]
-    fn what_is_refused() {
+    fn wrong_shell_lists_are_refused() {
         let ni = configuration_of("Ni", "3d8_2p5").expect("Ni 3d8_2p5");
         assert!(matches!(ni.with_f0(&[1.0]), Err(Error::InvalidInput(_))));
         let too_long = Configuration {
             slater: vec![0.0; 10],
             ..ni.clone()
         };
-        assert!(matches!(too_long.slater(), Err(Error::InvalidInput(_))));
+        assert!(matches!(
+            too_long.slater_shells(),
+            Err(Error::InvalidInput(_))
+        ));
         assert!(matches!(too_long.coulomb(1.0), Err(Error::InvalidInput(_))));
         let four = Configuration {
             orbitals: vec![0, 0, 0, 0],
             ..ni.clone()
         };
-        assert!(matches!(four.slater(), Err(Error::InvalidInput(_))));
+        assert!(matches!(four.slater_shells(), Err(Error::InvalidInput(_))));
     }
 }
