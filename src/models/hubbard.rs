@@ -125,7 +125,7 @@ pub fn hubbard_dimer(t: f64, u: f64, mu: f64) -> Result<Model, Error> {
 /// # Errors
 /// Returns `Error::InvalidInput` for a list `u` that is not one
 /// interaction per site and for a flux the lattice does not take, and
-/// the errors of `Lattice::neighbours` and of `Space::new`.
+/// the errors of `Lattice::bonds` and of `Space::new`.
 pub fn hubbard_lattice(
     lattice: &Lattice,
     hopping: &Hopping,
@@ -145,7 +145,7 @@ pub fn hubbard_lattice(
 /// # Errors
 /// Returns `Error::InvalidInput` for a list `u` that is not one
 /// interaction per site, a flux the lattice does not take and an axis
-/// that is not `0`, `1` or `2`, and the errors of `Lattice::neighbours`
+/// that is not `0`, `1` or `2`, and the errors of `Lattice::bonds`
 /// and of `Space::new`.
 pub(crate) fn hubbard_peierls(
     lattice: &Lattice,
@@ -208,10 +208,10 @@ mod tests {
     use crate::hilbert::{Charge, Sector, Spin};
 
     use crate::models::tj::tj_lattice;
-    use crate::testing::{hamiltonian_block, hermiticity, spectrum};
+    use crate::testing::{hamiltonian_block, hermiticity_violation, spectrum};
 
     /// Whether a request is refused as an invalid input.
-    fn invalid<T>(result: Result<T, Error>) -> bool {
+    fn is_invalid_input<T>(result: Result<T, Error>) -> bool {
         matches!(result, Err(Error::InvalidInput(_)))
     }
 
@@ -362,13 +362,13 @@ mod tests {
         };
         let a = hamiltonian_block(&model(&lattice, 1.0 / 3.0).expect("model"), &charges);
         let b = hamiltonian_block(&model(&lattice, -1.0 / 3.0).expect("model"), &charges);
-        assert!(hermiticity(&a) < 1e-14);
+        assert!(hermiticity_violation(&a) < 1e-14);
         for i in 0..a.nrows() {
             for j in 0..a.ncols() {
                 assert!((a.get(i, j).conj() - b.get(i, j)).abs() < 1e-14);
             }
         }
-        assert!(invalid(model(&lattice, 0.5)));
+        assert!(is_invalid_input(model(&lattice, 0.5)));
         let even = Lattice::square(4, 3, [true; 2]).expect("lattice");
         assert!(model(&even, 0.5).is_ok());
     }
@@ -396,7 +396,7 @@ mod tests {
             flux: 0.25,
         };
 
-        assert!(invalid(tj_lattice(
+        assert!(is_invalid_input(tj_lattice(
             &ring,
             &Hopping {
                 t: vec![],
@@ -417,7 +417,7 @@ mod tests {
             ))
             .starts_with("hubbard_lattice:")
         );
-        assert!(invalid(tj_lattice(&honeycomb, &flux, &[0.3], 0.0)));
+        assert!(is_invalid_input(tj_lattice(&honeycomb, &flux, &[0.3], 0.0)));
         assert!(
             refused(hubbard_lattice(&square, &plain, &[4.0; 8], 0.0))
                 .starts_with("hubbard_lattice:")

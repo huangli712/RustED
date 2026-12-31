@@ -461,7 +461,7 @@ mod tests {
     /// phonon above the fermions; a phonon with a single level leaves
     /// the pure fermionic layout and Hamiltonian.
     #[test]
-    fn joint_layout_and_single_level_phonon() {
+    fn a_single_level_phonon_changes_nothing() {
         let ham = LocalHamiltonian::TwoBandKanamori {
             mu: 0.3,
             u: 2.0,

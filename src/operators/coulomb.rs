@@ -82,7 +82,7 @@ impl Expr {
                 }
             }
         }
-        Ok(Expr::from_terms(terms).normalize(space))
+        Ok(Expr::from_terms(terms).canonical_form(space))
     }
 }
 

@@ -150,7 +150,7 @@ mod tests {
             vec![Elem::Annihilate(ids[1]), Elem::Create(ids[0])],
         ) + Expr::new(Complex::from(1.0), vec![Elem::Number(ids[0])])
             + Expr::new(Complex::from(1.0), vec![Elem::Number(ids[0])]);
-        let normalized = expr.normalize(&space);
+        let normalized = expr.canonical_form(&space);
         assert_eq!(normalized.n_terms(), 2);
         let hop = normalized
             .terms()
@@ -176,14 +176,14 @@ mod tests {
             Complex::ONE,
             vec![Elem::Annihilate(ids[0]), Elem::Number(ids[0])],
         );
-        assert_eq!(keep.normalize(&space).n_terms(), 1);
+        assert_eq!(keep.canonical_form(&space).n_terms(), 1);
         let drop = Expr::new(
             Complex::ONE,
             vec![Elem::Number(ids[0]), Elem::Annihilate(ids[0])],
         );
-        assert_eq!(drop.normalize(&space).n_terms(), 0);
+        assert_eq!(drop.canonical_form(&space).n_terms(), 0);
         let misplaced = Expr::new(Complex::ONE, vec![Elem::Project(ids[0], 2)]);
-        assert_eq!(misplaced.normalize(&space).n_terms(), 0);
+        assert_eq!(misplaced.canonical_form(&space).n_terms(), 0);
     }
 
     /// Vanishing products and cancelling terms disappear.
@@ -196,7 +196,7 @@ mod tests {
         ) + Expr::new(Complex::ONE, vec![Elem::Number(ids[0])])
             + Expr::new(Complex::ONE, vec![Elem::Number(ids[0])])
             - Expr::new(Complex::ONE, vec![Elem::Number(ids[0])]);
-        let normalized = expr.normalize(&space);
+        let normalized = expr.canonical_form(&space);
         assert_eq!(normalized.n_terms(), 1);
         assert_eq!(normalized.terms()[0].ops, [Elem::Number(ids[0])]);
     }
@@ -237,7 +237,7 @@ mod tests {
             ));
         }
         let expr = Expr::from_terms(terms);
-        let normalized = expr.normalize(&space);
+        let normalized = expr.canonical_form(&space);
         let before = expr.transitions(&space, &all, &all, 0.0).expect("table");
         let after = normalized
             .transitions(&space, &all, &all, 0.0)
@@ -257,7 +257,7 @@ mod tests {
     fn unknown_factors_pass_through() {
         let (space, _) = mixed();
         let expr = Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(9))]);
-        let normalized = expr.normalize(&space);
+        let normalized = expr.canonical_form(&space);
         assert_eq!(normalized.n_terms(), 1);
         assert_eq!(normalized.terms()[0].ops, expr.terms()[0].ops);
         assert_eq!(normalized.terms()[0].coef.at(0.0), Complex::ONE);

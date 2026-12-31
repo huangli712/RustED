@@ -218,7 +218,7 @@ impl Expr {
     /// when no coefficient depends on the time and dropped when one
     /// does: a table built of a time-dependent expression holds at one
     /// time alone.
-    pub fn freeze(self, t: f64) -> Expr {
+    pub fn frozen(self, t: f64) -> Expr {
         if !self.is_time_dependent() {
             return self;
         }
@@ -233,10 +233,10 @@ impl Expr {
         )
     }
 
-    /// The expression frozen at the time `t` as by `freeze`, the
+    /// The expression frozen at the time `t` as by `frozen`, the
     /// expression itself being left as it is.
     pub fn frozen_at(&self, t: f64) -> Expr {
-        self.clone().freeze(t)
+        self.clone().frozen(t)
     }
 
     /// The transition table precomputed for the block `from -> to` of
@@ -255,9 +255,9 @@ impl Expr {
 
     /// The expression keeping the transition `table` of its block on the
     /// `sector` of `space` at every time: the table is never built again,
-    /// for the expressions whose block comes already assembled. `freeze`
+    /// for the expressions whose block comes already assembled. `frozen`
     /// keeps it only while no coefficient depends on the time.
-    pub(crate) fn with_table(
+    pub(crate) fn with_transitions(
         mut self,
         space: &Space,
         sector: &Sector,
@@ -277,7 +277,7 @@ impl Expr {
     ///
     /// Terms naming an unknown factor are left untouched (they are
     /// reported by `Expr::transitions`).
-    pub fn normalize(&self, space: &Space) -> Expr {
+    pub fn canonical_form(&self, space: &Space) -> Expr {
         let mut merged: Vec<Term> = Vec::new();
         let mut place: HashMap<Vec<Elem>, usize> = HashMap::new();
         for term in &self.terms {
@@ -440,7 +440,7 @@ mod tests {
             },
             Term::new(Complex::from(2.0), vec![Elem::Number(a)]),
         ]);
-        let frozen = timed.clone().freeze(1.5);
+        let frozen = timed.clone().frozen(1.5);
         assert_eq!(frozen.n_terms(), 2);
         for t in [0.0, 1.5, 7.0] {
             assert_eq!(frozen.terms()[0].coef.at(t), Complex::new(1.5, -1.5));
@@ -458,13 +458,13 @@ mod tests {
         let table = timed
             .transitions(&space, &sector, &sector, 0.0)
             .expect("table");
-        let timed = timed.with_table(&space, &sector, table);
+        let timed = timed.with_transitions(&space, &sector, table);
         let plain = Expr::new(Complex::from(2.0), vec![Elem::Number(a)]);
         let table = plain
             .transitions(&space, &sector, &sector, 0.0)
             .expect("table");
-        let plain = plain.with_table(&space, &sector, table);
-        let frozen = timed.freeze(1.0);
+        let plain = plain.with_transitions(&space, &sector, table);
+        let frozen = timed.frozen(1.0);
         assert!(
             frozen
                 .cached_transitions(&space, &sector, &sector)
@@ -478,7 +478,7 @@ mod tests {
                 .is_some(),
             "the table was dropped by freezing a clone"
         );
-        let frozen = plain.freeze(1.0);
+        let frozen = plain.frozen(1.0);
         assert!(
             frozen
                 .cached_transitions(&space, &sector, &sector)
@@ -513,7 +513,7 @@ mod tests {
             },
         ])
         .expect("space");
-        let merged = expr.normalize(&space);
+        let merged = expr.canonical_form(&space);
         assert_eq!(merged.n_terms(), 1);
         assert_eq!(merged.terms()[0].ops, [Elem::Number(b)]);
         assert_eq!(merged.terms()[0].coef.at(0.0), Complex::from(2.0));

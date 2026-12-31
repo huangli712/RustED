@@ -88,7 +88,7 @@ impl Kind {
     }
 
     /// The number of sites in a cell.
-    fn per_cell(self) -> usize {
+    fn sites_per_cell(self) -> usize {
         match self {
             Kind::Chain | Kind::Square | Kind::Triangular | Kind::Cubic => 1,
             Kind::Honeycomb | Kind::Bcc => 2,
@@ -111,7 +111,7 @@ impl Kind {
 
     /// The volume of the cell: `sqrt(3) / 2` for the hexagonal cell and
     /// `1` otherwise.
-    fn volume(self) -> f64 {
+    fn cell_volume(self) -> f64 {
         match self {
             Kind::Triangular | Kind::Honeycomb | Kind::Kagome => height(),
             _ => 1.0,
@@ -272,7 +272,7 @@ impl Lattice {
     /// volume of a cell, `sqrt(3) / 2` for the hexagonal cell and `1`
     /// otherwise.
     pub fn volume(&self) -> f64 {
-        self.cells() as f64 * self.kind.volume()
+        self.cells() as f64 * self.kind.cell_volume()
     }
 
     /// The number of the shells of distance, met from the site `0` to
@@ -289,8 +289,8 @@ impl Lattice {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` if `shell` is not a shell.
-    pub fn neighbours(&self, shell: usize) -> Result<Vec<Bond>, Error> {
-        let distance = self.distance(shell, "neighbours")?;
+    pub fn bonds(&self, shell: usize) -> Result<Vec<Bond>, Error> {
+        let distance = self.distance(shell, "bonds")?;
         let vectors = self.kind.vectors();
         let offsets = offsets(self.periodic);
         let mut bonds = Vec::new();
@@ -323,10 +323,10 @@ impl Lattice {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` if `shell` is not a shell.
-    pub fn directed(&self, shell: usize) -> Result<Vec<Bond>, Error> {
-        self.distance(shell, "directed")?;
+    pub fn directed_bonds(&self, shell: usize) -> Result<Vec<Bond>, Error> {
+        self.distance(shell, "directed_bonds")?;
         let mut bonds = Vec::new();
-        for bond in self.neighbours(shell)? {
+        for bond in self.bonds(shell)? {
             bonds.push(bond);
             bonds.push(reversed(bond));
         }
@@ -352,7 +352,7 @@ impl Lattice {
                 self.name()
             )));
         }
-        let per_cell = self.kind.per_cell();
+        let per_cell = self.kind.sites_per_cell();
         Ok((0..self.sites())
             .map(|site| {
                 let (cell, basis) = (site / per_cell, site % per_cell);
@@ -564,7 +564,7 @@ mod tests {
     /// The number of the bonds of the first shell leaving each site.
     fn coordinations(lattice: &Lattice) -> Vec<usize> {
         let mut count = vec![0; lattice.sites()];
-        for bond in lattice.directed(0).expect("the first shell") {
+        for bond in lattice.directed_bonds(0).expect("the first shell") {
             count[bond.from] += 1;
         }
         count
@@ -620,12 +620,15 @@ mod tests {
         for (lattice, expected) in cases {
             let lattice = lattice.expect("the lattice");
             assert_eq!(
-                lattice.neighbours(0).expect("the shell").len(),
+                lattice.bonds(0).expect("the shell").len(),
                 expected,
                 "{}",
                 lattice.name()
             );
-            assert_eq!(lattice.directed(0).expect("the shell").len(), 2 * expected);
+            assert_eq!(
+                lattice.directed_bonds(0).expect("the shell").len(),
+                2 * expected
+            );
         }
     }
 
@@ -634,7 +637,7 @@ mod tests {
     #[test]
     fn a_ring_of_two_sites_has_a_double_bond() {
         let lattice = Lattice::chain(2, true).expect("the lattice");
-        let bonds = lattice.neighbours(0).expect("the shell");
+        let bonds = lattice.bonds(0).expect("the shell");
         assert_eq!(bonds.len(), 2);
         for bond in &bonds {
             assert_eq!((bond.from, bond.to), (0, 1));
@@ -652,8 +655,8 @@ mod tests {
             assert!((lattice.shells[shell] - distance).abs() < TOLERANCE);
         }
         for shell in 0..lattice.shells() {
-            let bonds = lattice.neighbours(shell).expect("the shell");
-            let directed = lattice.directed(shell).expect("the shell");
+            let bonds = lattice.bonds(shell).expect("the shell");
+            let directed = lattice.directed_bonds(shell).expect("the shell");
             assert_eq!(directed.len(), 2 * bonds.len());
             for bond in &directed {
                 let period = from_fn::<f64, 3, _>(|k| {
@@ -754,7 +757,7 @@ mod tests {
     /// are reported as invalid inputs naming the function asked.
     #[test]
     fn wrong_requests_are_reported() {
-        fn invalid<T: Debug>(result: Result<T, Error>, name: &str) {
+        fn assert_invalid<T: Debug>(result: Result<T, Error>, name: &str) {
             match result {
                 Err(Error::InvalidInput(message)) => {
                     assert!(message.starts_with(name), "{message}");
@@ -762,23 +765,23 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
-        invalid(Lattice::chain(0, true), "Lattice::chain:");
-        invalid(Lattice::square(0, 1, [true; 2]), "Lattice::square:");
-        invalid(Lattice::square(1, 0, [true; 2]), "Lattice::square:");
-        invalid(Lattice::triangular(0, 1, [true; 2]), "Lattice::triangular:");
-        invalid(Lattice::honeycomb(0, 1, [true; 2]), "Lattice::honeycomb:");
-        invalid(Lattice::kagome(0, 1, [true; 2]), "Lattice::kagome:");
-        invalid(Lattice::cubic(0), "Lattice::cubic:");
-        invalid(Lattice::bcc(0), "Lattice::bcc:");
-        invalid(Lattice::fcc(0), "Lattice::fcc:");
+        assert_invalid(Lattice::chain(0, true), "Lattice::chain:");
+        assert_invalid(Lattice::square(0, 1, [true; 2]), "Lattice::square:");
+        assert_invalid(Lattice::square(1, 0, [true; 2]), "Lattice::square:");
+        assert_invalid(Lattice::triangular(0, 1, [true; 2]), "Lattice::triangular:");
+        assert_invalid(Lattice::honeycomb(0, 1, [true; 2]), "Lattice::honeycomb:");
+        assert_invalid(Lattice::kagome(0, 1, [true; 2]), "Lattice::kagome:");
+        assert_invalid(Lattice::cubic(0), "Lattice::cubic:");
+        assert_invalid(Lattice::bcc(0), "Lattice::bcc:");
+        assert_invalid(Lattice::fcc(0), "Lattice::fcc:");
 
         let lattice = Lattice::square(3, 3, [true; 2]).expect("the lattice");
-        invalid(lattice.neighbours(99), "Lattice::neighbours:");
-        invalid(lattice.directed(99), "Lattice::directed:");
-        invalid(lattice.shift(2), "Lattice::shift:");
+        assert_invalid(lattice.bonds(99), "Lattice::bonds:");
+        assert_invalid(lattice.directed_bonds(99), "Lattice::directed_bonds:");
+        assert_invalid(lattice.shift(2), "Lattice::shift:");
         let open = Lattice::square(3, 3, [false; 2]).expect("the lattice");
-        invalid(open.shift(0), "Lattice::shift:");
+        assert_invalid(open.shift(0), "Lattice::shift:");
         let open_chain = Lattice::chain(3, false).expect("the lattice");
-        invalid(open_chain.shift(0), "Lattice::shift:");
+        assert_invalid(open_chain.shift(0), "Lattice::shift:");
     }
 }

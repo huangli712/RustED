@@ -121,7 +121,7 @@ pub struct ShellExchange {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for lists `delta` and `dm` that are
-/// not as long as `j`, and the errors of `Lattice::neighbours` and of
+/// not as long as `j`, and the errors of `Lattice::bonds` and of
 /// `Space::new`.
 pub fn heisenberg_lattice(lattice: &Lattice, exchange: &ShellExchange) -> Result<Model, Error> {
     if exchange.delta.len() != exchange.j.len() || exchange.dm.len() != exchange.j.len() {
@@ -141,7 +141,7 @@ pub fn heisenberg_lattice(lattice: &Lattice, exchange: &ShellExchange) -> Result
     let mut terms = Vec::new();
     for shell in 0..exchange.j.len().min(lattice.shells()) {
         let j = exchange.j[shell];
-        for bond in lattice.neighbours(shell)? {
+        for bond in lattice.bonds(shell)? {
             let (a, b) = (FactorId::new(bond.from), FactorId::new(bond.to));
             // a term of the coefficient zero is left out: that of `S^z S^z`
             // at the exchange zero or at the anisotropy zero, the two of
@@ -322,7 +322,7 @@ mod tests {
     /// and a near Ising one. A spin `S` in the field `h` has the
     /// energies `h m`.
     #[test]
-    fn xxz_dimer_in_a_field_and_a_spin_in_a_field() {
+    fn anisotropy_does_not_change_the_xxz_dimer_energies() {
         for (j, delta, h) in [
             (2.0, 0.5, 0.3),
             (1.0, 1.0, 0.0),
@@ -455,7 +455,7 @@ mod tests {
     /// `J / 4`, `J / 4` and `- J / 4 +- sqrt(J^2 + D^2) / 2`, whatever
     /// the direction of the vector.
     #[test]
-    fn dimer_with_a_dzyaloshinskii_moriya_vector() {
+    fn the_moriya_dimer_levels_are_isotropic() {
         let (j, d) = (1.0, 0.7);
         let lattice = Lattice::chain(2, false).expect("lattice");
         let model = heisenberg_lattice(
@@ -481,7 +481,7 @@ mod tests {
     fn heisenberg_lattice_leaves_out_zero_coefficients() {
         let ring = Lattice::chain(4, true).expect("ring");
         let sites = ring.sites();
-        let bonds = ring.neighbours(0).expect("bonds").len();
+        let bonds = ring.bonds(0).expect("bonds").len();
         let exchange = |j: f64, delta: f64, dm: f64| ShellExchange {
             j: vec![j],
             delta: vec![delta],
@@ -503,7 +503,7 @@ mod tests {
         assert_eq!(terms(&undefined), 3 * bonds);
 
         let mut hand = Expr::default();
-        for bond in ring.neighbours(0).expect("bonds") {
+        for bond in ring.bonds(0).expect("bonds") {
             hand = hand
                 + Expr::from_terms(vec![
                     Term::new(

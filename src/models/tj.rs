@@ -35,7 +35,7 @@ use crate::models::model::{at, chemical_potential, fermions};
 /// # Errors
 /// Returns `Error::InvalidInput` when `hopping.t` is shorter than `j`
 /// and for a flux the lattice does not take, and the errors of
-/// `Lattice::neighbours` and of `Space::new`.
+/// `Lattice::bonds` and of `Space::new`.
 pub fn tj_lattice(
     lattice: &Lattice,
     hopping: &Hopping,
@@ -54,7 +54,7 @@ pub fn tj_lattice(
     let mut terms = Vec::new();
     for (shell, &exchange) in j.iter().enumerate().take(lattice.shells()) {
         if exchange != 0.0 {
-            for bond in lattice.neighbours(shell)? {
+            for bond in lattice.bonds(shell)? {
                 terms.extend(superexchange(bond.from, bond.to, exchange));
             }
         }
@@ -173,7 +173,7 @@ mod tests {
     /// The t-J ring against the numpy reference, at half filling and
     /// with one hole.
     #[test]
-    fn tj_ring_against_the_reference() {
+    fn the_tj_ring_matches_the_reference() {
         let lattice = Lattice::chain(4, true).expect("lattice");
         let model = tj_lattice(
             &lattice,
@@ -232,7 +232,7 @@ mod tests {
     fn hubbard_and_tj_leave_out_zero_coefficients() {
         let ring = Lattice::chain(4, true).expect("ring");
         let sites = ring.sites();
-        let bonds = ring.neighbours(0).expect("bonds").len();
+        let bonds = ring.bonds(0).expect("bonds").len();
         let hopping = |t: f64| Hopping {
             t: vec![t],
             flux: 0.0,

@@ -57,11 +57,11 @@ fn extent(lattice: &Lattice, axis: usize) -> f64 {
 ///
 /// # Errors
 ///
-/// Returns the errors of `Lattice::neighbours`.
+/// Returns the errors of `Lattice::bonds`.
 fn wraps(lattice: &Lattice, axis: usize) -> Result<bool, Error> {
     Ok(lattice.shells() > 0
         && lattice
-            .neighbours(0)?
+            .bonds(0)?
             .iter()
             .any(|bond| bond.vector[axis] < -0.5))
 }
@@ -141,7 +141,7 @@ fn flux_phase(lattice: &Lattice, bond: &Bond, flux: f64) -> f64 {
 /// # Errors
 ///
 /// Returns `Error::InvalidInput` for an axis that is not one of the three, and
-/// the errors of `check_flux` and of `Lattice::neighbours`.
+/// the errors of `check_flux` and of `Lattice::bonds`.
 pub(super) fn hops(
     lattice: &Lattice,
     hopping: &Hopping,
@@ -162,7 +162,7 @@ pub(super) fn hops(
         if hopping.t[shell] == 0.0 {
             continue;
         }
-        for bond in lattice.neighbours(shell)? {
+        for bond in lattice.bonds(shell)? {
             let flux = if shell == 0 {
                 flux_phase(lattice, &bond, hopping.flux)
             } else {
@@ -253,7 +253,7 @@ mod tests {
                 let built = bond_terms(&square, &hopping, "bond_terms", axis, 0.0, order)
                     .expect("the terms");
                 let mut terms = Vec::new();
-                for bond in square.neighbours(0).expect("bonds") {
+                for bond in square.bonds(0).expect("bonds") {
                     let forward = Complex::from_polar(t, flux_phase(&square, &bond, flux));
                     let backward = forward.conj();
                     let (forward, backward) = match order {

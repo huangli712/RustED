@@ -315,7 +315,7 @@ mod tests {
 
     /// With `U' = J = 0` the Kanamori cluster is the Hubbard cluster.
     #[test]
-    fn reduces_to_the_hubbard_cluster() {
+    fn kanamori_reduces_to_the_hubbard_cluster() {
         let eps = [0.1, -0.2];
         let hopping = [(0, 1, 0.4)];
         let u = [1.5, 0.7];

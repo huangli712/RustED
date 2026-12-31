@@ -117,7 +117,7 @@ pub fn kondo_model(parameters: &Kondo) -> Result<Model, Error> {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a flux the lattice does not take,
-/// and the errors of `Lattice::neighbours` and of `Space::new`.
+/// and the errors of `Lattice::bonds` and of `Space::new`.
 pub fn kondo_lattice(
     lattice: &Lattice,
     hopping: &Hopping,
@@ -423,7 +423,7 @@ mod tests {
     fn a_zero_coupling_leaves_out_its_terms_and_an_unsupported_flux_is_refused() {
         let ring = Lattice::chain(4, true).expect("ring");
         let sites = ring.sites();
-        let bonds = ring.neighbours(0).expect("bonds").len();
+        let bonds = ring.bonds(0).expect("bonds").len();
         let hopping = Hopping {
             t: vec![1.0],
             flux: 0.0,
